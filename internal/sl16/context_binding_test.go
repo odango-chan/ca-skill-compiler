@@ -493,10 +493,16 @@ func TestContextExportPointerSelectsSubschema(t *testing.T) {
     }
   }
 }`
-	exports := []api2.Export{{
-		Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
-		Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Subject",
-	}}
+	exports := []api2.Export{
+		{
+			Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
+			Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Subject",
+		},
+		{
+			Kind: "schema", ID: "urn:connectionagent:ca:context:whole-bundle:v1", Owner: "urn:connectionagent:owner:ca-context",
+			Dialect: "g4", Path: "bundle.json",
+		},
+	}
 	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
 		map[string]string{"bundle.json": bundle}, exports)
 	skill := contextSkill(t, contextContract, contextProcedure, nil)
@@ -505,7 +511,7 @@ func TestContextExportPointerSelectsSubschema(t *testing.T) {
 		t.Fatalf("valid export pointer rejected: contexts=%+v diagnostics=%+v", contexts, diagnostics)
 	}
 	if len(closure) != 1 || len(closure[0].SchemaExports) != 1 || closure[0].SchemaExports[0].ID != hostContextSubjectID {
-		t.Fatalf("pointer export id missing from closure: %+v", closure)
+		t.Fatalf("pointer export closure must not over-include the whole-file export: %+v", closure)
 	}
 }
 

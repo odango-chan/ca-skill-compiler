@@ -376,7 +376,7 @@ func (i *snapshotSchemaIndex) schemaClosure(rootPath, pointer, exportID string) 
 		if id := annotation(resolved, "$id"); id != "" {
 			result[id] = true
 		}
-		if id := i.wholeFileIDs[resolvedPath]; id != "" {
+		if id := i.wholeFileIDs[resolvedPath]; id != "" && resolvedPath != rootPath {
 			result[id] = true
 		}
 		properties := child(resolved, "properties")
