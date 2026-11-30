@@ -43,6 +43,7 @@ func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
 			Procedure: skill.Procedure, Predicates: skill.Predicates,
 		}
 		result.Skills = append(result.Skills, checked)
+		checkProcedure(skill, &diagnostics)
 		closureDiagnostics := []Diagnostic{}
 		if skill.Contract.RequestSchema != nil {
 			closure, schemaDiagnostics := ValidateLocalRequestSchema(skill.Name, skill.Contract.RequestSchema.Path, files)
