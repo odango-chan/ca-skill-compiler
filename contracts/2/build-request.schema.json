@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:connectionagent:ca-skill-compiler:compiler-api:build-request:2",
+  "title": "CA-SL 1.6.0 Compiler BuildRequest /2",
+  "description": "The only accepted Compiler build input for CA-SL 1.6.0. Single language target, single API family, no legacy dispatch. Dependency snapshots carry exact logical package identity and raw bytes; they carry no digest, checksum or signature (SR-013 section 5.3). A request that names another apiVersion or languageTarget, or a dependency kind other than interface-package, fails closed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "languageTarget",
+    "files",
+    "resolvedDependencies"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "connectionagent.io/compiler-build-request/2"
+    },
+    "languageTarget": {
+      "const": "connectionagent.io/v1.6.0"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "$ref": "#/$defs/sourceFile"
+      }
+    },
+    "resolvedDependencies": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/resolvedDependency"
+      }
+    },
+    "targets": {
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[A-Za-z0-9_-]+$"
+      }
+    }
+  },
+  "$defs": {
+    "posixPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^[^/\\\\:][^/\\\\:]*(?:/[^/\\\\:]+)*$",
+      "description": "Normalized POSIX path relative to the immutable snapshot. The strict decoder additionally rejects absolute paths, empty segments, dot segments, backslash, colon, NUL and duplicate paths."
+    },
+    "bytesFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/posixPath"
+        },
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "sourceFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "^skills/[^/\\\\:]+(?:/[^/\\\\:]+)+$",
+          "description": "Skill package source path. The Compiler never accepts an absolute or escaping path."
+        },
+        "bytes": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Stable publisher / owner identity, e.g. urn:openamsm:mas:tool-contracts or a Provider publisher identity."
+        },
+        "kind": {
+          "enum": [
+            "owner",
+            "provider",
+            "host-context",
+            "3gpp-common"
+          ]
+        }
+      }
+    },
+    "resolvedDependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dependencyId",
+        "kind",
+        "stablePackageId",
+        "version",
+        "publisher",
+        "languageTarget",
+        "interfacePackagePath",
+        "files"
+      ],
+      "properties": {
+        "dependencyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "description": "Contract dependency alias used by the Skill author source."
+        },
+        "kind": {
+          "const": "interface-package",
+          "description": "Only Interface Package dependencies are accepted by the frozen /2 surface. OAS3 Source Bundle dependencies remain BLOCKED on SR-031 and are rejected as unknown dependency kinds rather than guessed."
+        },
+        "stablePackageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "publisher": {
+          "$ref": "#/$defs/publisher"
+        },
+        "languageTarget": {
+          "const": "connectionagent.io/v1.6.0"
+        },
+        "interfacePackagePath": {
+          "$ref": "#/$defs/posixPath",
+          "description": "Path inside this dependency snapshot that holds the connectionagent.io/interface-package/2 manifest."
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/bytesFile"
+          }
+        }
+      }
+    }
+  }
+}
