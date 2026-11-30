@@ -1,0 +1,45 @@
+{
+  "packageId": "urn:connectionagent:ca-skill-compiler:compiler-api",
+  "version": "3.0.0",
+  "apiFamily": "2",
+  "languageTarget": "connectionagent.io/v1.6.0",
+  "status": "FREEZE_CANDIDATE",
+  "contracts": [
+    {
+      "name": "BuildRequest",
+      "apiVersion": "connectionagent.io/compiler-build-request/2",
+      "schemaId": "urn:connectionagent:ca-skill-compiler:compiler-api:build-request:2",
+      "schema": "build-request.schema.json"
+    },
+    {
+      "name": "BuildResult",
+      "apiVersion": "connectionagent.io/compiler-build-result/2",
+      "schemaId": "urn:connectionagent:ca-skill-compiler:compiler-api:build-result:2",
+      "schema": "build-result.schema.json"
+    },
+    {
+      "name": "DependencyInspection",
+      "apiVersion": "connectionagent.io/compiler-dependency-inspection/2",
+      "schemaId": "urn:connectionagent:ca-skill-compiler:compiler-api:dependency-inspection:2",
+      "schema": "dependency-inspection.schema.json"
+    },
+    {
+      "name": "RuntimeArtifactManifest",
+      "apiVersion": "connectionagent.io/compiler-artifact/2",
+      "schemaId": "urn:connectionagent:ca-skill-compiler:compiler-api:artifact-manifest:2",
+      "schema": "artifact-manifest.schema.json"
+    },
+    {
+      "name": "InterfacePackage",
+      "apiVersion": "connectionagent.io/interface-package/2",
+      "schemaId": "urn:connectionagent:ca-skill-compiler:compiler-api:interface-package:2",
+      "schema": "interface-package.schema.json"
+    }
+  ],
+  "consumerNotes": [
+    "Provider 2.0.0 Publisher produces connectionagent.io/interface-package/2 manifests; Compiler 3.0.0 consumes them only as resolved dependency snapshots supplied by the caller.",
+    "Exact dependency identity is the logical tuple (dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget) plus the caller-supplied immutable snapshot bytes. No digest, checksum, signature or trust registry is defined.",
+    "A Schema-only Interface Package exports schemas and nothing else; zero Capability and zero Callable exports are legal.",
+    "This contract package stays a freeze candidate until SR-013 independent review completes; it is not a released consumption contract."
+  ]
+}

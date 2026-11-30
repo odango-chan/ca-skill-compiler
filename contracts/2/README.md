@@ -21,6 +21,13 @@ no version dispatch, no alias and no migration path: a request with any other
 `apiVersion` or `languageTarget` fails closed, and every object is
 `additionalProperties: false` so unknown fields are rejected.
 
+The family is also machine-described: [`contract-package.json`](contract-package.json)
+lists the five contracts, their `apiVersion`, schema `$id` and the
+`FREEZE_CANDIDATE` status. A Provider / Publisher consumption guide is in
+[`PROVIDER-HANDOFF.md`](PROVIDER-HANDOFF.md). `internal/api2/contract_package_test.go`
+fails if the index, the schemas and the Go constants disagree, if a schema on disk
+is missing from the index, or if a digest field appears.
+
 ## Normative sources
 
 - Next design snapshot `ca-agent-next@a309537630c7c481208771147c3ea2a318144592`:
