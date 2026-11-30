@@ -1,7 +1,7 @@
-﻿# Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
+# Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_SECOND_INCREMENTAL_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 状态：**READY_FOR_THIRD_INCREMENTAL_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -16,6 +16,8 @@
 | 首轮整改代码 Head | `45b0d702b3da3477e475e72d7bf1eac8258751dd` |
 | 首轮独立复评快照 Head | `e4b593a0ce6960988b57db33e24d83527ca1446a`（NEEDS_REVISION，P1=5/P2=5） |
 | 第二轮整改代码 Head（CI 已执行） | `be19e826a570121864317d81091a5f0e000107c9` |
+| 第二轮独立复评快照 Head | `2fe606743023896729513824edf2dd67eff51881`（NEEDS_REVISION，P1=3/P2=5） |
+| 第三轮整改代码 Head | `097fdde282470a823aecff8a89f2c18be638c9a1` |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft；最终 Head 由 PR 字段固定） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
@@ -30,6 +32,9 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
+| Compiler 3.0.0 official input gates（第三轮整改代码 Head） | [46401347828](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46401347828) | `097fdde` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN**（`OWNER_RELEASE_TOKEN` 未配置） |
+| CA Skill Compiler integration acceptance（第三轮整改代码 Head） | [46401347814](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46401347814) | `097fdde` | success | 全量 Go 测试、vet、Native/WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
+| Documentation integrity（第三轮整改代码 Head） | [46401347807](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46401347807) | `097fdde` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates | [46389049615](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46389049615) | `be19e82` | success | 官方资产 + 24 Golden + 提交报告 `cmp` + Python 互操作（event/input 3 例、nullable 9 例、optional array 6 例）；Owner skipped（NOT_RUN） |
 | CA Skill Compiler integration acceptance | [46389049825](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46389049825) | `be19e82` | success | 全量 Go 测试、vet、Native/WASM、CLI E2E、v1alpha5 parity、API2 Chromium **Build+Inspect** parity（7 文件 + inspection 1 依赖） |
 | Documentation integrity | [46389049705](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46389049705) | `be19e82` | success | Markdown 链接与公共文档索引 |
@@ -63,11 +68,11 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC | 状态 | 证据 | 未满足项 |
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
-| AC-013-02 | **PASS（语言本地 1.6.0 范围）** | `internal/sl16`：Contract/Procedure/Predicates 解析；event-only 与 input-typed `when`；标准 CheckedExpr/DescriptorSet；G.4 校验与闭包；SourcePath；nullable `[T,"null"]` 三态 lowering；**严格 `[T,"null"]` 顺序**；optional array presence wrapper（Missing/Empty/NonEmpty 三态）；nullable array item wrapper；嵌套数组；本地 `$ref` 展开与循环/兄弟关键字拒绝；24 项 Golden 已在 CI 从官方资产实际执行 | 外部 OAS3 子例归 AC-013-07；本行不是独立 APPROVE |
-| AC-013-03 | **冻结候选（第二轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约 |
+| AC-013-02 | **PASS（语言本地 1.6.0 范围）** | `internal/sl16`：Contract/Procedure/Predicates 解析；event-only 与 input-typed `when`；标准 CheckedExpr/DescriptorSet；G.4 校验与闭包；SourcePath；nullable `[T,"null"]` 三态 lowering；**严格 `[T,"null"]` 顺序**；optional array presence wrapper（Missing/Empty/NonEmpty 三态）；nullable array item wrapper；嵌套数组；本地 `$ref` 展开与循环/兄弟关键字拒绝；**Operation/Observation arguments 与 Callable Input Schema 的 required/未知/类型/nullability 绑定；Predicate 调用存在性/arity/顺序/类型绑定；`context.<name>` 整体复制拒绝；Predicate 参数按 CA-SL `map(ParameterName: Type)` 解析（修正此前 key/value 倒置）**；24 项 Golden 已在 CI 从官方资产实际执行 | Script Registry 输入 Schema 绑定（`script-registry-binding`）仍未实现并在 `validationScope.notValidated` 声明；外部 OAS3 子例归 AC-013-07；本行不是独立 APPROVE |
+| AC-013-03 | **冻结候选（第三轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；Runtime consumer 集成测试未在 Compiler 仓实现 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
-| AC-013-06 | **PARTIAL（实现已覆盖 Host Context）/ BLOCKED（3GPP Common + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；3GPP Common external requestSchema `$ref` 明确拆到 Issue #64 | SR-030 正式 Host Context Package 未发布；3GPP Common 未实现；正式正例仍 TEST_FIXTURE_ONLY |
+| AC-013-06 | **PARTIAL（实现已覆盖 Host Context）/ BLOCKED（3GPP Common + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；3GPP Common external requestSchema `$ref` 明确拆到 Issue #64 | SR-030 正式 Host Context Package 未发布；3GPP Common 未实现；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责 |
 | AC-013-07 | BLOCKED / NOT_RUN | 外部 OAS3 在本地 G.4 路径显式 fail-closed | SR-031 Source Bundle 未发布 |
 | AC-029-03/06/07 | PASS（实施范围） | 双向一对一 + orphan Callable 拒绝；每个 Procedure 使用点阶段校验；多 Skill 同 package 的 Callable/Schema exports 合并而非 first-wins | — |
 | AC-029-05 | BLOCKED | 仅 TEST_FIXTURE_ONLY 算法验证 | Provider 2.0.0 / Codec READ |
@@ -80,7 +85,8 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 - Nullable 三态 Go/Python：`tests/interop/verify_nullable.py` 在 Python 侧从 DescriptorSet 发现 wrapper（`connectionagent.ca.sl.v1.Input_1`），构造 Missing / Explicit Null / Concrete Value 三种输入，对 3 个程序 × 3 状态共 9 次求值全部一致。**CI 已执行**（run 46380508488）：`{"status": "PASS", ... "evaluations": 9}`。
 - Optional array 三态 Go/Python：`tests/interop/verify_array.py` 从 DescriptorSet 发现 optional-array presence wrapper，构造 Missing / Empty / NonEmpty 三种输入，对 2 个程序 × 3 状态共 6 次求值全部一致。**CI 已执行**（run 46380508488）：`{"status": "PASS", ... "field": "optionalArray", "wrapper": "connectionagent.ca.sl.v1.Input_1", "evaluations": 6}`。
 - Chromium Worker parity：`scripts/chromium-api2.mjs` 在真实 headless Chromium + WASM 下运行，7 个 artifact（含 nullable 与 optional array descriptor）与 Native 逐字节一致，并比较 BuildResult；同一 harness 还调用 `skillc2Inspect`，Native 与 Chromium Worker 的 DependencyInspection 投影逐字节一致（run 46389049825 **success**；日志 `{"status":"PASS",...,"inspectDependencies":1,"inspectTransportBytes":759}`）。
-- Build warning：成功 BuildResult 保留 `UNUSED_DEPENDENCY` 等 warning；失败 BuildResult 无 outputFiles 且无 dependencyClosure。
+- Build warning：成功 BuildResult 保留 `UNUSED_DEPENDENCY` 等 warning；失败 BuildResult 无 outputFiles 且无 dependencyClosure；`assembleSkill` 失败路径保留此前已累计的 warning（P2-09）。
+- 第三轮参数语义（代码 Head `097fdde`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`GOWORK=off go vet ./internal/... ./cmd/...` 退出 0；`gofmt -l` 无未格式化文件。新增 `internal/sl16/arguments.go`、`arguments_test.go`、`context_artifact_test.go`；目标用例 `TestProcedureArgumentsBindToCallableInputSchema`、`TestProcedureArgumentRejections`（7 子例）、`TestProcedureSourcePathTypeAndAvailability`、`TestProcedureProducerOutputSourcePath`、`TestPredicateCallBindsToDefinition`（3 子例）、`TestPredicateParameterUsesDeclaredSchema`、`TestBuildFailsClosedOnProcedureArgumentMismatch`、`TestArtifactContextBindingSelfValidation`、`TestOpenAPI3CrossFileFragmentContext`、`TestOpenAPI3CrossFileFragmentMustResolveInsideSnapshot`、`TestContextRefCannotUseUndeclaredSnapshotFile` 与 `TestBuildAssemblyFailureKeepsEarlierWarnings` 全部 PASS。CI run 46401347814 已执行同一全量测试。
 - 真实 Owner：`tests/owner` 本地 PASS（真实解包目录）；CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
 
 ## 5. 发布门槛清单（当前）
@@ -151,23 +157,43 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 | P2-04 ContextBinding 被 Build 丢弃 | Artifact 新增可选 `skills[].contextBindings[]`（Compiler-owned /2 additive 字段，Docs 已同步）；每个 binding 必须指向 dependencyClosure 的 stablePackageId + schemaId；Runtime 恢复路径 `context.<name>` → binding → closure schema export 有测试 | `TestContextSchemaOnlyBinding`（Runtime 恢复）、`TestContextBindingMustBeCoveredByDependencyClosure`、artifact schema case |
 | P2-05 WASM 未暴露 Inspect | `skillc2Inspect` 加入 WASM；Chromium harness 同时比较 Build 产物与 DependencyInspection | `scripts/chromium-api2.mjs`（run 46389049825，`inspectDependencies=1`）、API2 contract README |
 
-`contextBindings[]` 是针对 P2-04 的 Artifact 设计修订：EC02 候选语义字段清单未定义该字段，因此它是显式 additive proposal，需在第二轮独立复评中确认；在确认前不声称 Artifact 已正式冻结。
+`contextBindings[]` 是针对 P2-04 的 Artifact 设计修订：EC02 候选语义字段清单未定义该字段，因此它是显式 additive proposal，需在独立复评中确认；在确认前不声称 Artifact 已正式冻结。第二轮复评确认该字段方向可保留，但要求 Next 中央设计与 Runtime consumer 同步（见 §5.4）。
+
+## 5.4 第二轮独立复评整改映射（NEEDS_REVISION，代码 Head `097fdde`）
+
+第二轮复评（Head `2fe6067`）结论 P0=0 / P1=3 / P2=5，其中 P1-05 已正确拆分到 Issue #64。本轮逐项处理；每项先有可复现负例再修复。
+
+| 复评项 | 整改 | 测试证据 |
+|---|---|---|
+| P1-06 Operation / Observation / Predicate 参数无语义绑定 | 新增 `internal/sl16/arguments.go`：Operation/Observation `arguments` 按链接后的 Callable Input Schema 校验 required、未声明参数、重复参数、标量与 SourcePath 类型、nullability；Predicate 调用按 `Predicate.parameters` 顺序校验存在性/arity/类型；SourcePath 支持 `context.<name>.<field>...`、`inputs.<name>...`、`<node>.<stage>.output...` 且 Producer 必须支配当前节点或处于更早阶段；整数可赋给 number，nullable 源不得赋给非 nullable 目标 | `TestProcedureArgumentsBindToCallableInputSchema`、`TestProcedureArgumentRejections`、`TestProcedureSourcePathTypeAndAvailability`、`TestProcedureProducerOutputSourcePath`、`TestPredicateCallBindsToDefinition`、`TestPredicateParameterUsesDeclaredSchema`、`TestBuildFailsClosedOnProcedureArgumentMismatch` |
+| P1-07 允许整 Context 隐式复制 | `splitContextSource()` 只接受 `context.<name>.<field>[.<nested>...]`；`context.<name>` 在 Procedure.inputs 解析与 arguments 解析中均拒绝；`validateContextSourcePath` 空 rest 明确失败 | `TestParseProcedureStructural`（whole context 负例）、`TestProcedureSourcePathTypeAndAvailability`（whole Context 负例 + nested `$ref` 正例） |
+| P1-08 未列入 `manifest.files[]` 的额外快照文件仍可被 `$ref` 解析 | `decodeSnapshot()` 新增 `unexpectedSnapshotFiles()`：快照只允许 manifest 自身与 `files[]` 声明文件，其余 `DEPENDENCY_FILE_UNEXPECTED` fail-closed；`newSnapshotSchemaIndex()` 同时按 allowlist 过滤，避免解析顺序差异 | `TestContextRefCannotUseUndeclaredSnapshotFile`、`TestOpenAPI3CrossFileFragmentMustResolveInsideSnapshot` |
+| P2-06 ContextBinding Manifest 自校验不足 | `ValidateArtifactManifest()` 增加：同一 schemaId 不得绑定多个 Context name；binding dialect 必须等于 dependencyClosure 的 `SchemaExportRef.dialect`；pointer 使用严格 RFC 6901 校验（`~` 仅允许 `~0`/`~1`），export pointer 同规则 | `TestArtifactContextBindingSelfValidation` |
+| P2-07 OAS3 跨文件 fragment 引用未支持 | `resolveTarget()` 支持 `file#/pointer` 与 `#/pointer`，按声明文件解析 JSON Pointer；`schemaClosure()` 改为按“实际到达的 Schema 节点”映射所有 export（whole-file / 同文件 pointer / 跨文件 pointer），不再依赖引用写法 | `TestOpenAPI3CrossFileFragmentContext`、`TestOpenAPI3CrossFileFragmentMustResolveInsideSnapshot` |
+| P2-08 外部 Context Schema 未复用 G.4 Validator | 明确责任边界：依赖 Package 的 Schema 关键字级语义（G.4 闭合 / 禁用关键字、OAS3 原生语义）由 Publisher 在发布 Package 时验证；Compiler 只验证身份、指针对、可达闭包与 SourcePath 类型一致性，并在 `validationScope.notValidated` 声明 `dependency-schema-keyword-validation`。正式证据需 SR-030 发布后补齐 | EC02 §10.6 / F08 §3 设计同步；`validationScope` 断言 |
+| P2-09 assembleSkill 失败丢失先前 warning | `buildOnce()` 在 `assembleSkill` 失败路径合并已累计 warning 与装配错误 | `TestBuildAssemblyFailureKeepsEarlierWarnings` |
+| 额外：Predicate 参数声明 key/value 倒置 | `parsePredicateDefinition()` 按 CA-SL 1.6.0 `map(ParameterName: Type)` 解析（此前把类型当 name、name 当类型，导致规范正例 `- request: schemas/...` 被误读）；同一 Predicate 内重复参数名拒绝 | `TestParsePredicatesStructural`（`- requestType: string`）、`TestPredicateParameterUsesDeclaredSchema` |
+
+`validationScope.validatedPasses` 现列为 `author-structure`、`g4-request-schema`、`cel-when`、`capability-binding`、`context-binding`、`procedure-arguments`、`predicate-signature`；`notValidated` 保留 `runtime-selection`、`provider-package-consumption`、`production-qualification`，并新增 `script-registry-binding`、`dependency-schema-keyword-validation`。Script Registry 的 `scripts/manifest.yaml` 解析、Script inputSchema 绑定与 Script 资源闭包不在本 PR 范围，未列为已验证。
 
 ## 6. 明确不声称
 
-- 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_SECOND_INCREMENTAL_INDEPENDENT_REVIEW**。
+- 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_THIRD_INCREMENTAL_INDEPENDENT_REVIEW**。
 - 不声称 Compiler 3.0.0 已发布、G0 PASS 或产品合格。
 - 不声称 G0-06 / G0-07 有任何进展。
 - 不把 TEST_FIXTURE_ONLY 派生 manifest、本地 Owner 测试或本地 Python 互操作写成 CI 通过；CI 已实际执行的部分只按运行记录引用。
 - 不声称 Provider 私有/未发布资产已消费。
+- 不声称 Script Registry 输入 Schema 绑定或依赖 Package 的 Schema 关键字级验证已实现；二者在 `validationScope.notValidated` 中声明。
+- 不声称 Artifact /2 已冻结或 `contextBindings[]` 已定稿。
 
 ## 7. 复评请求（ChatGPT / GPT-6）
 
-1. `contracts/2` 五份 Schema 是否可作为正式冻结基线（含 `validationScope.status=STATIC_LANGUAGE_VALIDATION`、无摘要字段、Source Bundle 暂缺）。
-2. §5.1 的 nullable 物理编码与 optional array presence wrapper / nullable item wrapper 是否需在 EC02 冻结；当前实现是否可记为 AC-013-02 语言本地 PASS。
-3. P1-01 的 closure 合并规则（同 alias 同 identity 合并 exports、冲突 fail-closed）与 P1-02 的 Context export Pointer/根 `$id` 规则是否可作为正式契约。
-4. P1-03 的统一 URI-reference 解析（`path.Clean` + 根包含）是否与 CA-SL 1.6.0 §12 / EC02 §10.2 完全一致；特别是 package-root-relative 与 file-relative 的优先级。
-5. P2-04 新增 `skills[].contextBindings[]` 是否为可接受的 additive Artifact 修订；Runtime 是否应只通过该字段恢复 `context.<name>` → Schema export。
-6. 24 项 Golden 的 12/5/7 归属是否可接受为当前固定结论。
-7. `OWNER_MAS_PACKAGE` 型证据因 Owner 仓库私有而无法匿名取证时，是否只能记 NOT_RUN；以及是否授权以固定摘要的发布物副本作为 vendored 输入。
-8. P1-05 已拆到 [Issue #64](https://github.com/odango-chan/ca-skill-compiler/issues/64)：是否接受 AC-013-06 在正式 3GPP Common 实现/发布前保持 PARTIAL / BLOCKED。
+1. P1-06 的参数语义 Pass 是否覆盖 CA-SL 1.6.0 §5.3 / §6.2：具名 arguments 对 Callable Input Schema 的 required / 未知参数 / 标量类型 / SourcePath 类型 / nullability，以及 Predicate 调用的存在性 / arity / 顺序 / 类型。Script Operation 的 `scripts/manifest.yaml` inputSchema 绑定尚未实现，是否接受在 `validationScope.notValidated` 声明后作为独立后续门禁。
+2. P1-07 只允许 `context.<name>.<field>[.<nested>...]`；`context.<name>` 在 inputs 与 arguments 两处均拒绝，是否与规范“不得隐式复制整个 Context”一致。
+3. P1-08 选择“拒绝快照中所有未声明额外文件”而非“只过滤解析”，即 `DEPENDENCY_FILE_UNEXPECTED` fail-closed；是否接受该严格解释。
+4. P2-06 的三个 Manifest 自校验（同一 Schema 不得绑定两个 Context、binding dialect 必须等于 closure dialect、严格 RFC 6901 pointer）是否足够；P2-07 的“按实际到达节点映射 export”闭包算法是否可替代按引用文本匹配。
+5. P2-08 将依赖 Package 的 Schema 关键字级验证划归 Publisher、Compiler 只做身份/指针/闭包/类型检查，是否可作为正式责任边界；正式证据需 SR-030 发布后补齐。
+6. Predicate 参数文法按 CA-SL `map(ParameterName: Type)` 修正（此前实现为 `Type: Name`），是否确认这是规范要求的正确方向。
+7. `contextBindings[]` 继续保持 additive 候选：Next EC02 §10.6 / F08 / SR-013 §5.5 已同步字段语义、Runtime 恢复算法与冻结条件；Runtime consumer 集成测试仍是冻结前置。
+8. 24 项 Golden 的 12/5/7 归属是否可接受为当前固定结论；`OWNER_MAS_PACKAGE` 型证据因 Owner 仓库私有而无法匿名取证时是否只能记 NOT_RUN。
+9. P1-05 已拆到 [Issue #64](https://github.com/odango-chan/ca-skill-compiler/issues/64)：是否接受 AC-013-06 在正式 3GPP Common 实现/发布前保持 PARTIAL / BLOCKED。

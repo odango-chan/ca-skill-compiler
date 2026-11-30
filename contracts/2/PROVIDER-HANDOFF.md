@@ -41,7 +41,9 @@ Every object is closed (`additionalProperties: false`): an undeclared field is
 rejected, never ignored. `files[]` must list every file the package ships that a
 consumer may reference; a schema export whose `path` is not listed is rejected,
 and every listed file must actually be present in the immutable snapshot the
-caller supplies.
+caller supplies. The Compiler also rejects the inverse: a snapshot file that the
+manifest does not declare is `DEPENDENCY_FILE_UNEXPECTED`, so a `$ref` can never
+reach a file that a formal Package cannot reproduce.
 
 Identity is the exact tuple
 `(dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget)`.
