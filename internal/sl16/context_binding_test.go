@@ -347,10 +347,17 @@ nodes:
 `
 	skill := contextSkill(t, contextContract, procedure, nil)
 	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
-		map[string]string{"subject.schema.json": subject, "ue.schema.json": ue}, hostContextExports())
-	_, contexts, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+		map[string]string{"subject.schema.json": subject, "ue.schema.json": ue},
+		append(hostContextExports(), api2.Export{
+			Kind: "schema", ID: "urn:connectionagent:ca:context:ue:v1",
+			Owner: "urn:connectionagent:owner:ca-context", Dialect: "g4", Path: "ue.schema.json",
+		}))
+	_, contexts, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
 	if len(diagnostics) != 0 || len(contexts) != 1 {
 		t.Fatalf("local $ref context SourcePath rejected: %+v", diagnostics)
+	}
+	if len(closure) != 1 || len(closure[0].SchemaExports) != 2 {
+		t.Fatalf("context $ref closure was not preserved in the dependency closure: %+v", closure)
 	}
 }
 

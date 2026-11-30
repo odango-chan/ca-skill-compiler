@@ -30,10 +30,11 @@ type ContextBinding struct {
 	SchemaPath      string
 }
 
-func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBinding, []Diagnostic) {
+func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBinding, map[string]map[string]bool, []Diagnostic) {
 	diagnostics := []Diagnostic{}
+	schemaRefs := map[string]map[string]bool{}
 	if skill == nil || skill.Contract == nil || len(skill.Contract.Contexts) == 0 {
-		return []ContextBinding{}, diagnostics
+		return []ContextBinding{}, schemaRefs, diagnostics
 	}
 	declared := map[string]bool{}
 	for _, dependency := range skill.Contract.Dependencies {
@@ -103,10 +104,27 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 	}
 
 	bindingsByName := map[string]ContextBinding{}
+	indexes := map[string]*snapshotSchemaIndex{}
 	for _, binding := range bindings {
 		bindingsByName[binding.Name] = binding
+		index, ok := indexes[binding.DependencyID]
+		if !ok {
+			candidate := byAlias[binding.DependencyID]
+			index = newSnapshotSchemaIndex(candidate.snapshot)
+			indexes[binding.DependencyID] = index
+		}
+		closure, problem := index.schemaClosure(binding.SchemaPath)
+		if problem != "" {
+			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", contextForName(skill, binding.Name), candidatePath(byAlias, binding.DependencyID), problem))
+			continue
+		}
+		if schemaRefs[binding.DependencyID] == nil {
+			schemaRefs[binding.DependencyID] = map[string]bool{}
+		}
+		for id := range closure {
+			schemaRefs[binding.DependencyID][id] = true
+		}
 	}
-	indexes := map[string]*snapshotSchemaIndex{}
 	for _, input := range inputsOf(skill) {
 		name, rest, ok := splitContextSource(input.Source)
 		if !ok {
@@ -121,9 +139,9 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 			})
 			continue
 		}
-		candidate := byAlias[binding.DependencyID]
 		index, ok := indexes[binding.DependencyID]
 		if !ok {
+			candidate := byAlias[binding.DependencyID]
 			index = newSnapshotSchemaIndex(candidate.snapshot)
 			indexes[binding.DependencyID] = index
 		}
@@ -134,7 +152,21 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 			})
 		}
 	}
-	return bindings, sortedDiagnostics(diagnostics)
+	return bindings, schemaRefs, sortedDiagnostics(diagnostics)
+}
+
+func contextForName(skill *CheckedSkill, name string) Context {
+	for _, context := range skill.Contract.Contexts {
+		if context.Name == name {
+			return context
+		}
+	}
+	return Context{Name: name}
+}
+
+func candidatePath(byAlias map[string]resolvedSnapshot, alias string) string {
+	candidate := byAlias[alias]
+	return candidate.snapshot.InterfacePackagePath
 }
 
 func contextDiagnostic(code string, context Context, path string, message string) Diagnostic {
@@ -254,6 +286,72 @@ func (i *snapshotSchemaIndex) rootByPath(path string) (*yaml.Node, bool) {
 	}
 	root, ok := i.roots[path]
 	return root, ok
+}
+
+// schemaClosure collects the exported Schema ids reachable from one Context
+// Schema export. $ref edges are followed inside the immutable snapshot; an
+// unresolved reference or a cycle fails the Context closed instead of producing
+// a partial Schema dependency closure.
+func (i *snapshotSchemaIndex) schemaClosure(rootPath string) (map[string]bool, string) {
+	result := map[string]bool{}
+	visiting := map[*yaml.Node]bool{}
+	var walk func(node *yaml.Node, currentPath string) string
+	walk = func(node *yaml.Node, currentPath string) string {
+		resolved, resolvedPath, problem := i.deref(node, currentPath)
+		if problem != "" {
+			return problem
+		}
+		if visiting[resolved] {
+			return "Context Schema reference cycle at " + resolvedPath
+		}
+		visiting[resolved] = true
+		defer delete(visiting, resolved)
+		if id := annotation(resolved, "$id"); id != "" {
+			result[id] = true
+		}
+		properties := child(resolved, "properties")
+		if properties != nil && properties.Kind == yaml.MappingNode {
+			for _, entry := range mappingEntries(properties) {
+				if problem := walk(entry[1], resolvedPath); problem != "" {
+					return problem
+				}
+			}
+		}
+		for _, key := range []string{"items", "additionalProperties", "not"} {
+			value := child(resolved, key)
+			if value == nil {
+				continue
+			}
+			switch value.Kind {
+			case yaml.MappingNode:
+				if problem := walk(value, resolvedPath); problem != "" {
+					return problem
+				}
+			case yaml.SequenceNode:
+				for _, item := range value.Content {
+					if problem := walk(item, resolvedPath); problem != "" {
+						return problem
+					}
+				}
+			}
+		}
+		for _, key := range []string{"allOf", "anyOf", "oneOf"} {
+			value := child(resolved, key)
+			if value == nil || value.Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, item := range value.Content {
+				if problem := walk(item, resolvedPath); problem != "" {
+					return problem
+				}
+			}
+		}
+		return ""
+	}
+	if problem := walk(i.roots[rootPath], rootPath); problem != "" {
+		return nil, problem
+	}
+	return result, ""
 }
 
 func (i *snapshotSchemaIndex) deref(node *yaml.Node, currentPath string) (*yaml.Node, string, string) {

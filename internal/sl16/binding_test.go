@@ -203,7 +203,7 @@ func TestLinkCapabilitiesMissingDependencyAndSchemaOnly(t *testing.T) {
 	if !codes(diagnostics)["CAPABILITY_UNRESOLVED"] {
 		t.Fatalf("schema-only capability use must not resolve, got %+v", diagnostics)
 	}
-	if len(closure) != 1 || !closure[0].SchemaOnly {
-		t.Fatalf("schema-only closure misclassified: %+v", closure)
+	if len(closure) != 0 {
+		t.Fatalf("an unreferenced declared package must not enter the artifact closure: %+v", closure)
 	}
 }

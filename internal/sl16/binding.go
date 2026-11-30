@@ -85,20 +85,43 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 
 	bindings := []CapabilityBinding{}
 	emitted := map[string]bool{}
+	usedCallables := map[string]map[string]bool{}
+	usedSchemas := map[string]map[string]bool{}
 	for _, use := range uses {
 		binding, problem, ok := resolveCapability(use, resolved, skill.Contract.Path)
 		if problem != nil {
 			diagnostics = append(diagnostics, *problem)
 			continue
 		}
-		if ok && !emitted[use.id] {
+		if !ok {
+			continue
+		}
+		markUsed(usedCallables, binding.DependencyID, binding.CallableID)
+		markUsed(usedSchemas, binding.DependencyID, binding.InputSchemaRef)
+		markUsed(usedSchemas, binding.DependencyID, binding.OutputSchemaRef)
+		if !emitted[use.id] {
 			emitted[use.id] = true
 			bindings = append(bindings, binding)
 		}
 	}
-	contexts, contextDiagnostics := linkContexts(skill, resolved)
+	contexts, contextSchemaRefs, contextDiagnostics := linkContexts(skill, resolved)
 	diagnostics = append(diagnostics, contextDiagnostics...)
-	return bindings, contexts, closureProjection(resolved), sortedDiagnostics(diagnostics)
+	for dependencyID, schemaIDs := range contextSchemaRefs {
+		for schemaID := range schemaIDs {
+			markUsed(usedSchemas, dependencyID, schemaID)
+		}
+	}
+	return bindings, contexts, closureProjection(resolved, usedCallables, usedSchemas), sortedDiagnostics(diagnostics)
+}
+
+func markUsed(set map[string]map[string]bool, dependencyID, id string) {
+	if id == "" {
+		return
+	}
+	if set[dependencyID] == nil {
+		set[dependencyID] = map[string]bool{}
+	}
+	set[dependencyID][id] = true
 }
 
 func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnapshot, []Diagnostic) {
@@ -324,19 +347,35 @@ func resolveCapability(use capabilityUse, resolved []resolvedSnapshot, contractP
 	}, nil, true
 }
 
-func closureProjection(resolved []resolvedSnapshot) []PackageClosure {
+// closureProjection keeps only the dependency packages and exports actually
+// referenced by a checked Capability binding or Context. Runtime builds its
+// Callable allowlist and Schema closure from this projection, so an unused
+// declared package or an unbound Callable export must not leak into it.
+func closureProjection(resolved []resolvedSnapshot, usedCallables, usedSchemas map[string]map[string]bool) []PackageClosure {
 	closure := make([]PackageClosure, 0, len(resolved))
 	for _, candidate := range resolved {
+		alias := candidate.snapshot.Alias
+		callables := usedCallables[alias]
+		schemas := usedSchemas[alias]
+		if len(callables) == 0 && len(schemas) == 0 {
+			continue
+		}
 		entry := PackageClosure{
-			Alias: candidate.snapshot.Alias, StablePackageID: candidate.snapshot.StablePackageID,
+			Alias: alias, StablePackageID: candidate.snapshot.StablePackageID,
 			Version: candidate.snapshot.Version, Publisher: candidate.snapshot.Publisher,
 			CallableExports: []api2.CallableExportRef{}, SchemaExports: []api2.SchemaExportRef{},
 		}
 		for _, export := range candidate.manifest.Exports {
 			switch export.Kind {
 			case "callable":
+				if !callables[export.ID] {
+					continue
+				}
 				entry.CallableExports = append(entry.CallableExports, api2.CallableExportRef{Kind: export.CallableKind, ID: export.ID, Owner: export.Owner})
 			case "schema":
+				if !schemas[export.ID] {
+					continue
+				}
 				entry.SchemaExports = append(entry.SchemaExports, api2.SchemaExportRef{ID: export.ID, Dialect: export.Dialect})
 			}
 		}
