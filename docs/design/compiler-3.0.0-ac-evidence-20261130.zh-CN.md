@@ -12,6 +12,7 @@
 |---|---|
 | 设计基线 | `ca-agent-next@a309537630c7c481208771147c3ea2a318144592` |
 | Compiler Base | `255ab85fa5abb4b0bf36656bf64250cafebf45cb` |
+| 移交 Head | `e52f60f2745b721b60da33c501ed2ee9d27b6b11` |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft） |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
@@ -54,6 +55,7 @@
 
 - 24 项正式 Golden：[`tests/golden/report-20261130.json`](../../tests/golden/report-20261130.json)。逐字节副本哈希 `0926678…` 每次校验。结果：11 PASS + 1 PASS_WITH_LIMITATION（G0-013）+ 5 NOT_APPLICABLE_HOST + 7 BLOCKED_SR031。
 - Go→Python：`tests/interop`，CPython 3.14.6 / protobuf 7.36.2 / cel-expr-python 0.1.4，`Env.deserialize(Any)` 真实求值 3/3 一致；本地 PASS，CI 未安装 Python 侧依赖 → NOT_RUN。
+- Chromium Worker parity：`scripts/chromium-api2.mjs` 本地 PASS（真实 headless Chromium Web Worker + WASM，5 个 artifact 与 Native 逐字节一致）。该步骤已加入工作流，但 PR 的 `pull_request` 运行使用 **base 分支**工作流定义，因此本 PR CI **未执行**该步骤 → CI 记 NOT_RUN，合并或基线工作流更新后方可生成 CI 证据。
 - 真实 Owner：`tests/owner`，本地 PASS；CI 未提供 Owner 解包目录 → NOT_RUN。
 
 ## 5. 发布门槛清单（当前）
