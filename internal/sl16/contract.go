@@ -96,6 +96,8 @@ type Skill struct {
 	HasAssurance bool
 	HasSkillMD   bool
 	Contract     *Contract
+	Procedure    *Procedure
+	Predicates   *PredicateSet
 	FrontMatter  *yaml.Node
 }
 
@@ -190,6 +192,16 @@ func ParsePackage(files map[string][]byte) (*Package, []Diagnostic) {
 			frontMatter, frontMatterDiagnostics := parseFrontMatter(base+"SKILL.md", data)
 			diagnostics = append(diagnostics, frontMatterDiagnostics...)
 			skill.FrontMatter = frontMatter
+		}
+		if data, ok := files[base+"assurance/procedure.yaml"]; ok {
+			procedure, procedureDiagnostics := ParseProcedure(base+"assurance/procedure.yaml", data)
+			diagnostics = append(diagnostics, procedureDiagnostics...)
+			skill.Procedure = procedure
+		}
+		if data, ok := files[base+"assurance/predicates.yaml"]; ok {
+			predicates, predicateDiagnostics := ParsePredicates(base+"assurance/predicates.yaml", data)
+			diagnostics = append(diagnostics, predicateDiagnostics...)
+			skill.Predicates = predicates
 		}
 	}
 	sortDiagnostics(diagnostics)
