@@ -103,19 +103,5 @@ func TestCompileInputWhenAcceptedShapes(t *testing.T) {
 	}
 }
 
-func TestCompileInputWhenNullableIsExplicitlyUnsupported(t *testing.T) {
-	nullableSchema := `type: object
-additionalProperties: false
-properties:
-  optionalField:
-    type: [string, "null"]
-`
-	closure := inputClosure(t, nullableSchema)
-	_, diagnostics := CompileInputWhen(`input.optionalField == "x"`, closure, "demo", whenRef())
-	if len(diagnostics) == 0 || diagnostics[0].Code != "CEL_INVALID" {
-		t.Fatalf("nullable read must fail closed, got %+v", diagnostics)
-	}
-	if !bytes.Contains([]byte(diagnostics[0].Message), []byte("nullable")) {
-		t.Fatalf("diagnostic must name the nullable limitation: %q", diagnostics[0].Message)
-	}
-}
+// Nullable [T, "null"] coverage lives in when_nullable_test.go: the three-state
+// wrapper, the author-to-wire lowering and the non-null guard rules.

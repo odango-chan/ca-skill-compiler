@@ -106,7 +106,7 @@ func bindings() map[string]binding {
 		"G0-012": {class: "compiler", wantCode: "CEL_INVALID", files: assurancePackage(
 			`when: "has(input.requestType) && input.requestType == 1"`+"\nrequestSchema: schemas/req.schema.yaml\n",
 			map[string]string{"skills/demo/schemas/req.schema.yaml": optionalRequestTypeSchema})},
-		"G0-013": {class: "compiler", wantCode: "CEL_INVALID", interim: true, note: "interim: nullable lowering reports CEL_INVALID explicitly; Explicit-Null/Missing lowering is not implemented", files: assurancePackage(
+		"G0-013": {class: "compiler", wantCode: "CEL_INVALID", files: assurancePackage(
 			`when: "input.optionalField == 'x'"`+"\nrequestSchema: schemas/req.schema.yaml\n",
 			map[string]string{"skills/demo/schemas/req.schema.yaml": nullableRequestTypeSchema})},
 		"G0-014": {class: "host", owner: "F02/SR-005/006"},

@@ -31,6 +31,26 @@ GOWORK=off CEL_INTEROP_PYTHON="$PWD/.venv-interop/bin/python" \
 
 Without `CEL_INTEROP_PYTHON` the test is **skipped / NOT_RUN**, never PASS.
 
+## Nullable three-state gate (`verify_nullable.py`)
+
+The Go Compiler lowers a nullable `[T, "null"]` field to a proto2 wrapper
+message whose oneof carries `value` (field 1) and `is_null` (field 2); Missing
+stays the absence of the wrapper (EC02 §3.5, physical encoding per the
+AC-013-01 validated algorithm).
+
+`TestGoPythonNullableThreeStateInterop` builds three real `/2` artifacts whose
+`when` are `has(input.optionalField)`, `input.optionalField == null` and
+`input.optionalField != null && input.optionalField == "INITIAL_REQUEST"`.
+`verify_nullable.py` discovers the wrapper from the descriptor set, builds the
+Missing / Explicit Null / Concrete Value input messages, and evaluates all 9
+combinations without recompiling CEL:
+
+```text
+{"status": "PASS", "python": "3.14.6", "protobuf": "7.36.2",
+ "field": "optionalField", "wrapper": "connectionagent.ca.sl.v1.Input_1",
+ "evaluations": 9}
+```
+
 ## Observed local result (2026-11-30)
 
 ```text

@@ -173,7 +173,7 @@ func whenSubsetViolation(expression ast.Expr) string {
 			return "CEL method calls are not allowed in CA-SL 1.6.0 when"
 		}
 		switch call.FunctionName() {
-		case "_&&_", "_||_", "!_", "_==_", "_!=_", "_<_", "_<=_", "_>_", "_>=_", "size":
+		case "_&&_", "_||_", "!_", "_==_", "_!=_", "_<_", "_<=_", "_>_", "_>=_", "size", "has":
 		default:
 			return fmt.Sprintf("CEL function %q is not allowed in CA-SL 1.6.0 when", call.FunctionName())
 		}

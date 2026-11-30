@@ -123,9 +123,8 @@
       "domain": "WHEN",
       "expected": "CEL_INVALID",
       "id": "G0-013",
-      "note": "interim: nullable lowering reports CEL_INVALID explicitly; Explicit-Null/Missing lowering is not implemented",
       "scenario": "NULLABLE_FIELD_UNGUARDED",
-      "status": "PASS_WITH_LIMITATION"
+      "status": "PASS"
     },
     {
       "domain": "WHEN",

@@ -6,9 +6,9 @@ package sl16
 //
 // Current slice: object/string/integer/number/boolean/array, nested objects and
 // arrays. Optional (non-required) fields use proto2 presence so has() is a real
-// presence test. Nullable [T, "null"] fields are represented with presence and
-// are rejected on any non-has() read: explicit Null vs Missing lowering is a
-// separate slice and must not be faked.
+// presence test. Nullable [T, "null"] fields are lowered to a proto2 wrapper
+// message whose oneof distinguishes Explicit Null from a concrete Value, and
+// Missing stays the absence of the wrapper (EC02 §3.5).
 
 import (
 	"fmt"
@@ -29,9 +29,14 @@ import (
 
 var celIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// sl16Package is the descriptor package shared by the generated request input
+// and its nullable wrappers.
+const sl16Package = "connectionagent.ca.sl.v1"
+
 type fieldInfo struct {
 	optional bool
 	nullable bool
+	kind     string // G.4 base type once a nullable union is unwrapped
 }
 
 type inputTypeBuilder struct {
@@ -55,7 +60,7 @@ func buildInputType(closure *RequestSchemaClosure, skillName string) (*descripto
 	builder := &inputTypeBuilder{skillName: skillName, fields: map[string]fieldInfo{}}
 	rootName := "Input"
 	builder.addObject(closure.Root.Raw, closure.Root.Path, rootName, "input", &diagnostics)
-	packageName := "connectionagent.ca.sl.v1"
+	packageName := sl16Package
 	file := &descriptorpb.FileDescriptorProto{
 		Name:        proto.String("connectionagent/ca/sl/v1/input_" + sanitize(skillName) + ".proto"),
 		Package:     proto.String(packageName),
@@ -125,7 +130,23 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 		if typeName == "null" {
 			typeName = "string"
 		}
-		b.fields[path] = fieldInfo{optional: !required[property], nullable: nullable}
+		b.fields[path] = fieldInfo{optional: !required[property], nullable: nullable, kind: typeName}
+		if nullable {
+			if !nullableWireType(typeName) {
+				*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Line: schemaNode.Line, Column: schemaNode.Column, Message: "unsupported nullable G.4 property type: " + typeName})
+				continue
+			}
+			if typeName == "object" && child(schemaNode, "properties") == nil {
+				*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Message: "object property must declare properties"})
+				continue
+			}
+			wrapperName := b.messageName(path)
+			field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+			field.TypeName = proto.String("." + sl16Package + "." + wrapperName)
+			message.Field = append(message.Field, field)
+			b.addNullableWrapper(wrapperName, path, sourcePath, schemaNode, typeName, diagnostics)
+			continue
+		}
 		switch typeName {
 		case "object":
 			if child(schemaNode, "properties") == nil {
@@ -135,7 +156,7 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 			nested := b.messageName(path)
 			b.addObject(schemaNode, sourcePath, nested, path, diagnostics)
 			field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-			field.TypeName = proto.String("." + "connectionagent.ca.sl.v1." + nested)
+			field.TypeName = proto.String("." + sl16Package + "." + nested)
 		case "array":
 			field.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
 			items := child(schemaNode, "items")
@@ -148,7 +169,7 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 				nested := b.messageName(path + "[]")
 				b.addObject(items, sourcePath, nested, path+"[]", diagnostics)
 				field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-				field.TypeName = proto.String("." + "connectionagent.ca.sl.v1." + nested)
+				field.TypeName = proto.String("." + sl16Package + "." + nested)
 			} else {
 				field.Type = protoScalarType(itemType)
 			}
@@ -179,6 +200,83 @@ func protoScalarType(name string) *descriptorpb.FieldDescriptorProto_Type {
 		value = descriptorpb.FieldDescriptorProto_TYPE_BOOL
 	}
 	return value.Enum()
+}
+
+func nullableWireType(name string) bool {
+	switch name {
+	case "object", "array", "string", "integer", "number", "boolean":
+		return true
+	}
+	return false
+}
+
+// addNullableWrapper emits the AC-013-01 validated wrapper for one nullable
+// field: a proto2 message whose oneof carries the concrete value and the
+// explicit-null marker. Value is field 1, is_null is field 2.
+func (b *inputTypeBuilder) addNullableWrapper(wrapperName, path, sourcePath string, schemaNode *yaml.Node, typeName string, diagnostics *[]Diagnostic) {
+	wrapper := &descriptorpb.DescriptorProto{
+		Name:      proto.String(wrapperName),
+		OneofDecl: []*descriptorpb.OneofDescriptorProto{{Name: proto.String("state")}},
+	}
+	valueField := &descriptorpb.FieldDescriptorProto{
+		Name:       proto.String("value"),
+		Number:     proto.Int32(1),
+		Label:      descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+		OneofIndex: proto.Int32(0),
+		JsonName:   proto.String("value"),
+	}
+	switch typeName {
+	case "object":
+		valueName := b.messageName(path + ".value")
+		valueField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		valueField.TypeName = proto.String("." + sl16Package + "." + valueName)
+		wrapper.Field = append(wrapper.Field, valueField)
+		b.messages = append(b.messages, wrapper)
+		b.addObject(schemaNode, sourcePath, valueName, path, diagnostics)
+	case "array":
+		valueName := b.messageName(path + ".value")
+		valueMessage := &descriptorpb.DescriptorProto{Name: proto.String(valueName)}
+		itemField := &descriptorpb.FieldDescriptorProto{
+			Name:     proto.String("items"),
+			Number:   proto.Int32(1),
+			Label:    descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum(),
+			JsonName: proto.String("items"),
+		}
+		items := child(schemaNode, "items")
+		itemNames, itemOK := g4TypeNames(child(items, "type"))
+		if !itemOK {
+			itemNames = []string{"string"}
+		}
+		itemType := itemNames[0]
+		if itemType == "object" {
+			itemName := b.messageName(path + "[].value")
+			itemField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+			itemField.TypeName = proto.String("." + sl16Package + "." + itemName)
+			valueMessage.Field = append(valueMessage.Field, itemField)
+			wrapper.Field = append(wrapper.Field, valueField)
+			b.messages = append(b.messages, wrapper, valueMessage)
+			b.addObject(items, sourcePath, itemName, path+"[]", diagnostics)
+		} else {
+			itemField.Type = protoScalarType(itemType)
+			valueMessage.Field = append(valueMessage.Field, itemField)
+			wrapper.Field = append(wrapper.Field, valueField)
+			b.messages = append(b.messages, wrapper, valueMessage)
+		}
+		valueField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		valueField.TypeName = proto.String("." + sl16Package + "." + valueName)
+	default:
+		valueField.Type = protoScalarType(typeName)
+		wrapper.Field = append(wrapper.Field, valueField)
+		b.messages = append(b.messages, wrapper)
+	}
+	wrapper.Field = append(wrapper.Field, &descriptorpb.FieldDescriptorProto{
+		Name:       proto.String("is_null"),
+		Number:     proto.Int32(2),
+		Type:       descriptorpb.FieldDescriptorProto_TYPE_BOOL.Enum(),
+		Label:      descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+		OneofIndex: proto.Int32(0),
+		JsonName:   proto.String("is_null"),
+	})
 }
 
 // CompileInputWhen compiles and guard-checks one when expression over the
@@ -218,19 +316,19 @@ func CompileInputWhen(expression string, closure *RequestSchemaClosure, skillNam
 	if err != nil {
 		return nil, diagnostic("CEL environment could not be created: " + err.Error())
 	}
-	checked, issues := env.Compile(expression)
+	lowered, authorAST, problem := lowerWhenExpression(expression, fields)
+	if problem != "" {
+		return nil, diagnostic(problem)
+	}
+	if problem := whenSubsetViolation(authorAST); problem != "" {
+		return nil, diagnostic(problem)
+	}
+	checked, issues := env.Compile(lowered)
 	if issues != nil && issues.Err() != nil {
 		return nil, diagnostic("when is not statically valid: " + issues.Err().Error())
 	}
 	if checked.OutputType() != cel.BoolType {
 		return nil, diagnostic("when must have a statically boolean result")
-	}
-	expressionAST := checked.NativeRep().Expr()
-	if problem := whenSubsetViolation(expressionAST); problem != "" {
-		return nil, diagnostic(problem)
-	}
-	if problem := guardViolation(expressionAST, fields); problem != "" {
-		return nil, diagnostic(problem)
 	}
 	return emitWhenProgram(expression, source, checked, []*descriptorpb.FileDescriptorProto{eventDescriptor, inputFile})
 }
@@ -269,125 +367,6 @@ func emitWhenProgram(expression string, source Ref, checked *cel.Ast, files []*d
 	}, nil
 }
 
-// guardViolation walks the typed AST. It establishes has() presence facts along
-// left-to-right && / || short-circuit branches and rejects any non-has() read of
-// an optional (or nullable) field path that is not proven present in that
-// branch.
-func guardViolation(expression ast.Expr, fields map[string]fieldInfo) string {
-	_, _, problem := analyzeGuardBranch(expression, map[string]bool{}, fields)
-	return problem
-}
-
-// analyzeGuardBranch returns the facts established when the sub-expression is
-// true and when it is false. For expressions that are not pure boolean guards
-// both branches keep the incoming facts.
-func analyzeGuardBranch(expression ast.Expr, facts map[string]bool, fields map[string]fieldInfo) (map[string]bool, map[string]bool, string) {
-	if expression != nil && expression.Kind() == ast.CallKind {
-		call := expression.AsCall()
-		switch call.FunctionName() {
-		case "!_":
-			arguments := call.Args()
-			if len(arguments) == 1 {
-				trueBranch, falseBranch, problem := analyzeGuardBranch(arguments[0], facts, fields)
-				return falseBranch, trueBranch, problem
-			}
-		case "_&&_":
-			arguments := call.Args()
-			if len(arguments) == 2 {
-				leftTrue, leftFalse, problem := analyzeGuardBranch(arguments[0], facts, fields)
-				if problem != "" {
-					return facts, facts, problem
-				}
-				rightTrue, rightFalse, problem := analyzeGuardBranch(arguments[1], leftTrue, fields)
-				if problem != "" {
-					return facts, facts, problem
-				}
-				return rightTrue, intersectFacts(leftFalse, rightFalse), ""
-			}
-		case "_||_":
-			arguments := call.Args()
-			if len(arguments) == 2 {
-				leftTrue, leftFalse, problem := analyzeGuardBranch(arguments[0], facts, fields)
-				if problem != "" {
-					return facts, facts, problem
-				}
-				rightTrue, rightFalse, problem := analyzeGuardBranch(arguments[1], leftFalse, fields)
-				if problem != "" {
-					return facts, facts, problem
-				}
-				return intersectFacts(leftTrue, rightTrue), rightFalse, ""
-			}
-		}
-	}
-	if expression != nil && expression.Kind() == ast.SelectKind && expression.AsSelect().IsTestOnly() {
-		path, ok := selectPath(expression)
-		if ok {
-			trueFacts := cloneFacts(facts)
-			markPresent(trueFacts, path)
-			return trueFacts, facts, ""
-		}
-	}
-	next, problem := analyzeGuardBranchValue(expression, facts, fields)
-	if problem != "" {
-		return facts, facts, problem
-	}
-	return next, next, ""
-}
-
-func analyzeGuardBranchValue(expression ast.Expr, facts map[string]bool, fields map[string]fieldInfo) (map[string]bool, string) {
-	if expression == nil {
-		return facts, ""
-	}
-	switch expression.Kind() {
-	case ast.SelectKind:
-		selectExpression := expression.AsSelect()
-		path, ok := selectPath(expression)
-		if ok && strings.HasPrefix(path, "input.") && !selectExpression.IsTestOnly() {
-			if problem := requirePresent(path, facts, fields); problem != "" {
-				return facts, problem
-			}
-		}
-		return analyzeGuardBranchValue(selectExpression.Operand(), facts, fields)
-	case ast.CallKind:
-		for _, argument := range expression.AsCall().Args() {
-			next, problem := analyzeGuardBranchValue(argument, facts, fields)
-			if problem != "" {
-				return facts, problem
-			}
-			facts = next
-		}
-		return facts, ""
-	default:
-		for _, childExpression := range astChildren(expression) {
-			next, problem := analyzeGuardBranchValue(childExpression, facts, fields)
-			if problem != "" {
-				return facts, problem
-			}
-			facts = next
-		}
-		return facts, ""
-	}
-}
-
-func astChildren(expression ast.Expr) []ast.Expr {
-	if expression == nil {
-		return nil
-	}
-	switch expression.Kind() {
-	case ast.ListKind:
-		return expression.AsList().Elements()
-	case ast.MapKind:
-		entries := expression.AsMap().Entries()
-		children := make([]ast.Expr, 0, len(entries)*2)
-		for _, entry := range entries {
-			mapEntry := entry.AsMapEntry()
-			children = append(children, mapEntry.Key(), mapEntry.Value())
-		}
-		return children
-	}
-	return nil
-}
-
 func selectPath(expression ast.Expr) (string, bool) {
 	if expression == nil {
 		return "", false
@@ -404,53 +383,4 @@ func selectPath(expression ast.Expr) (string, bool) {
 		return base + "." + selectExpression.FieldName(), true
 	}
 	return "", false
-}
-
-func prefixes(path string) []string {
-	parts := strings.Split(path, ".")
-	prefixes := make([]string, 0, len(parts)-1)
-	for index := 2; index <= len(parts); index++ {
-		prefixes = append(prefixes, strings.Join(parts[:index], "."))
-	}
-	return prefixes
-}
-
-func requirePresent(path string, facts map[string]bool, fields map[string]fieldInfo) string {
-	for _, prefix := range prefixes(path) {
-		info, tracked := fields[prefix]
-		if !tracked {
-			continue
-		}
-		if info.nullable {
-			return "nullable input field requires explicit null lowering, which is not implemented in this slice: " + prefix
-		}
-		if info.optional && !facts[prefix] {
-			return "optional input field must be guarded by has(...) before it is read: " + prefix
-		}
-	}
-	return ""
-}
-
-func markPresent(facts map[string]bool, path string) {
-	for _, prefix := range prefixes(path) {
-		facts[prefix] = true
-	}
-}
-
-func cloneFacts(facts map[string]bool) map[string]bool {
-	clone := make(map[string]bool, len(facts))
-	for key, value := range facts {
-		clone[key] = value
-	}
-	return clone
-}
-
-func intersectFacts(left, right map[string]bool) map[string]bool {
-	merged := map[string]bool{}
-	for key := range left {
-		if right[key] {
-			merged[key] = true
-		}
-	}
-	return merged
 }
