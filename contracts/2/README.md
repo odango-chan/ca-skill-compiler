@@ -65,7 +65,9 @@ branch, Callable id or backend operation id. `BuildRequest.resolvedDependencies[
 pins the exact snapshot the caller resolved. The Compiler:
 
 1. requires one resolved snapshot per declared alias;
-2. requires `stablePackageId` to equal the Contract's declared value;
+2. requires the snapshot `stablePackageId`, `version` and `publisher` (`id` and
+   `kind`) to equal the Interface Package manifest values, and the manifest
+   `languageTarget` to equal `connectionagent.io/v1.6.0`;
 3. reads the Interface Package manifest named by `interfacePackagePath` from that
    snapshot and requires every manifest `files[].path` to exist in the snapshot;
 4. rejects any `kind` other than `interface-package` — OAS3 Source Bundle
@@ -75,6 +77,43 @@ An Interface Package is produced by the Publisher (`ca-client-tools`), not by th
 Owner or Provider directly (EC02 §5.1.1). A Schema-only Interface Package exports
 schemas and nothing else; zero Capability and zero Callable exports are legal and
 must not be read as "no schema dependencies".
+
+### Context dependencies
+
+`Contract.contexts` maps a Context name to `<alias>::<schemaId>`:
+
+```yaml
+dependencies:
+  host-context: urn:connectionagent:ca:host-context
+contexts:
+  subject: host-context::urn:connectionagent:ca:context:subject:v1
+```
+
+The alias must be declared by the same Contract and the snapshot must export that
+exact Schema id. The same Context Schema may not be declared twice, and a
+`Procedure.inputs` value must be an exact `context.<name>[.<path>]` whose path
+exists in the exported Schema (local `$ref` closure included). A Context
+dependency never creates a Capability grant or Callable binding, and a Schema-only
+dependency is never required to export a Capability.
+
+### Request Schema lowering
+
+The frozen `/2` artifact carries a proto2 input descriptor generated from the
+validated local G.4 closure. The exact lowering rules are:
+
+- `[T, "null"]` is the only admitted union and the order is strict; `[null, T]`
+  and every other order/multiplicity fail closed. Missing or unsupported `type`
+  never degrades to `string`.
+- Optional scalar/message fields keep proto2 presence. An optional array is
+  lowered to a presence wrapper message with one repeated `items` field, so
+  absent, empty and non-empty remain distinguishable on the wire. Required
+  arrays stay plain repeated fields.
+- A nullable `[T, "null"]` field is a proto2 wrapper with oneof
+  `state { T value = 1; bool is_null = 2; }`. Nullable array items get one such
+  wrapper per element; nested arrays get a list message.
+- Local G.4 `$ref` (exact `$id` or package-relative path) is expanded from the
+  validated closure. `$ref` with assertion siblings, unsupported fragments,
+  unresolved targets and cycles fail before an artifact is produced.
 
 ## Artifact layout
 

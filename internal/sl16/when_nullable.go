@@ -272,9 +272,10 @@ func valueExpression(path string, fields map[string]fieldInfo, facts guardFacts)
 	if problem != "" {
 		return "", problem
 	}
-	// A nullable array's value branch is a message that carries the repeated
-	// items, so the concrete array is one level deeper.
-	if info, tracked := fields["input."+strings.Join(segments, ".")]; tracked && info.nullable && info.kind == "array" {
+	// An optional array is a presence wrapper and a nullable array's value
+	// branch is a message that carries the repeated items, so the concrete
+	// array is one level deeper in both cases.
+	if info, tracked := fields["input."+strings.Join(segments, ".")]; tracked && info.kind == "array" && (info.nullable || info.optional) {
 		expression += ".items"
 	}
 	return expression, ""

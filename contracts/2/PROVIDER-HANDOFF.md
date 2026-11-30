@@ -39,7 +39,15 @@ be reused as such.
 
 Every object is closed (`additionalProperties: false`): an undeclared field is
 rejected, never ignored. `files[]` must list every file the package ships that a
-consumer may reference; a schema export whose `path` is not listed is rejected.
+consumer may reference; a schema export whose `path` is not listed is rejected,
+and every listed file must actually be present in the immutable snapshot the
+caller supplies.
+
+Identity is the exact tuple
+`(dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget)`.
+The manifest's `packageId`, `version` and `publisher` must equal the snapshot
+identity in `BuildRequest.resolvedDependencies[]`; a match on only package id and
+version is not enough.
 
 ## 3. Export kinds
 
@@ -53,7 +61,20 @@ consumer may reference; a schema export whose `path` is not listed is rejected.
 A **Schema-only** package is legal: zero `capability` and zero `callable`
 exports, only `schema` exports. It creates no Capability grant, no Callable
 binding and no Tool allowlist, but its Schema exports still enter the dependency
-closure when a Skill references them.
+closure when a Skill references them. A Schema-only Host Context package is
+consumed only through `Contract.contexts`:
+
+```yaml
+dependencies:
+  host-context: urn:connectionagent:ca:host-context
+contexts:
+  subject: host-context::urn:connectionagent:ca:context:subject:v1
+```
+
+The alias must be declared, the Schema id must be exported by that package, the
+same Schema may not be declared twice, and each `Procedure.inputs` value must be
+an exact `context.<name>[.<path>]` present in the exported Schema. No validator
+ever requires a Host Context package to export a Capability.
 
 ## 4. No digest, no signature
 
@@ -101,6 +122,13 @@ produces an artifact. Relevant fail-closed codes:
 | `LANGUAGE_TARGET_MISMATCH` | not `connectionagent.io/v1.6.0` |
 | `PACKAGE_IDENTITY_INVALID` | `packageId`, `version` or publisher id/kind invalid |
 | `DEPENDENCY_DUPLICATE` / `DEPENDENCY_SNAPSHOT_MISSING` | dependency edges inconsistent with the declared snapshot |
+| `DEPENDENCY_ID_MISMATCH` | manifest `packageId`/`version` disagree with the resolved snapshot |
+| `DEPENDENCY_PUBLISHER_MISMATCH` | manifest publisher disagrees with the resolved snapshot publisher |
+| `DEPENDENCY_LANGUAGE_TARGET_MISMATCH` | manifest `languageTarget` is not `connectionagent.io/v1.6.0` |
+| `DEPENDENCY_FILE_MISSING` | a manifest `files[].path` is absent from the snapshot bytes |
+| `CONTEXT_SCHEMA_UNDECLARED` | a Context references an undeclared dependency alias |
+| `CONTEXT_SCHEMA_MISMATCH` | Context Schema id, duplicate declaration or export shape invalid |
+| `SOURCE_PATH_INVALID` | `Procedure.inputs` is not an exact declared `context.*` path |
 | `CAPABILITY_CALLABLE_CARDINALITY_INVALID` | a Capability does not have exactly one Callable |
 | `CALLABLE_CAPABILITY_CARDINALITY_INVALID` | a Callable is not claimed by exactly one Capability |
 | `CAPABILITY_UNRESOLVED` | a Capability names a Callable the package does not export |

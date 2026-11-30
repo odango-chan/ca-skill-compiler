@@ -159,6 +159,16 @@ func TestValidateInterfacePackageOneToOne(t *testing.T) {
 		t.Fatal("expected CAPABILITY_UNRESOLVED")
 	}
 
+	orphan := pkg
+	orphan.Exports = append(orphan.Exports, Export{
+		Kind: "callable", ID: "SC.ORPHAN", Owner: "openamsm.smf.mas",
+		CallableKind: "operation", Effect: "READ",
+		InputSchemaRef: "urn:in", OutputSchemaRef: "urn:out",
+	})
+	if !hasCode(ValidateInterfacePackage(orphan), "CALLABLE_CAPABILITY_CARDINALITY_INVALID") {
+		t.Fatal("expected CALLABLE_CAPABILITY_CARDINALITY_INVALID for an orphan Callable")
+	}
+
 	missingFile := strings.Replace(validInterfacePackage, `"files": [{"path": "schemas/in.json"}, {"path": "schemas/out.json"}, {"path": "manifest.json"}]`, `"files": [{"path": "schemas/in.json"}, {"path": "manifest.json"}]`, 1)
 	pkg, err = DecodeInterfacePackageJSON([]byte(missingFile))
 	if err != nil {

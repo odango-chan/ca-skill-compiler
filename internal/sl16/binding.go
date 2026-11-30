@@ -57,11 +57,15 @@ type capabilityUse struct {
 	kind string
 }
 
-// LinkCapabilities resolves every Procedure Capability use to one Callable.
-func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []PackageClosure, []Diagnostic) {
+// LinkCapabilities resolves every Procedure Capability use to one Callable and
+// every Contract.contexts entry to one exact Schema export. Capability binding
+// emission is unique per Capability id, but every Procedure use is still stage
+// checked: an operation and an observation that name the same Capability may
+// never hide a phase conflict behind the first successful use.
+func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []ContextBinding, []PackageClosure, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	if skill == nil || skill.Contract == nil {
-		return nil, nil, diagnostics
+		return nil, nil, nil, diagnostics
 	}
 	resolved, resolveDiagnostics := resolveSnapshots(skill, snapshots)
 	diagnostics = append(diagnostics, resolveDiagnostics...)
@@ -80,22 +84,21 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 	sort.SliceStable(uses, func(i, j int) bool { return uses[i].id < uses[j].id })
 
 	bindings := []CapabilityBinding{}
-	bound := map[string]bool{}
+	emitted := map[string]bool{}
 	for _, use := range uses {
-		if bound[use.id] {
-			continue
-		}
-		bound[use.id] = true
 		binding, problem, ok := resolveCapability(use, resolved, skill.Contract.Path)
 		if problem != nil {
 			diagnostics = append(diagnostics, *problem)
 			continue
 		}
-		if ok {
+		if ok && !emitted[use.id] {
+			emitted[use.id] = true
 			bindings = append(bindings, binding)
 		}
 	}
-	return bindings, closureProjection(resolved), sortedDiagnostics(diagnostics)
+	contexts, contextDiagnostics := linkContexts(skill, resolved)
+	diagnostics = append(diagnostics, contextDiagnostics...)
+	return bindings, contexts, closureProjection(resolved), sortedDiagnostics(diagnostics)
 }
 
 func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnapshot, []Diagnostic) {
@@ -153,8 +156,29 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 			diagnostics = append(diagnostics, Diagnostic{
 				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
 				Path:    snapshot.InterfacePackagePath,
-				Message: "interface package identity does not match the resolved snapshot",
+				Message: "interface package stable id or version does not match the resolved snapshot",
 			})
+			continue
+		}
+		if manifest.Publisher != snapshot.Publisher {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_PUBLISHER_MISMATCH",
+				Path:    snapshot.InterfacePackagePath,
+				Message: "interface package publisher does not match the resolved snapshot publisher",
+			})
+			continue
+		}
+		if manifest.LanguageTarget != api2.LanguageTarget {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_LANGUAGE_TARGET_MISMATCH",
+				Path:    snapshot.InterfacePackagePath,
+				Message: "interface package languageTarget does not match the only supported language target",
+			})
+			continue
+		}
+		fileDiagnostics := manifestFilesPresent(manifest, snapshot)
+		if len(fileDiagnostics) > 0 {
+			diagnostics = append(diagnostics, fileDiagnostics...)
 			continue
 		}
 		resolved = append(resolved, resolvedSnapshot{snapshot: snapshot, manifest: &manifest})
@@ -171,26 +195,28 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 	return resolved, diagnostics
 }
 
+func manifestFilesPresent(manifest api2.InterfacePackage, snapshot Snapshot) []Diagnostic {
+	diagnostics := []Diagnostic{}
+	for _, file := range manifest.Files {
+		if _, ok := snapshot.Files[file.Path]; !ok {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_FILE_MISSING",
+				Path:    snapshot.InterfacePackagePath,
+				Message: "interface package declares a file that is absent from the immutable snapshot: " + file.Path,
+			})
+		}
+	}
+	return diagnostics
+}
+
 func resolveCapability(use capabilityUse, resolved []resolvedSnapshot, contractPath string) (CapabilityBinding, *Diagnostic, bool) {
 	type match struct {
 		packageIndex int
 		capability   api2.Export
 	}
 	matches := []match{}
-	callableMembership := map[string]int{}
 	for index, candidate := range resolved {
 		for _, export := range candidate.manifest.Exports {
-			if export.Kind == "callable" {
-				for _, membership := range candidate.manifest.Exports {
-					if membership.Kind == "capability" {
-						for _, callableID := range membership.Callables {
-							if callableID == export.ID {
-								callableMembership[export.ID]++
-							}
-						}
-					}
-				}
-			}
 			if export.Kind == "capability" && export.ID == use.id {
 				matches = append(matches, match{packageIndex: index, capability: export})
 			}
@@ -221,6 +247,15 @@ func resolveCapability(use capabilityUse, resolved []resolvedSnapshot, contractP
 		}, false
 	}
 	callableID := capability.Callables[0]
+	callableMembership := map[string]int{}
+	for _, export := range candidate.manifest.Exports {
+		if export.Kind != "capability" {
+			continue
+		}
+		for _, member := range export.Callables {
+			callableMembership[member]++
+		}
+	}
 	var callable *api2.Export
 	for index := range candidate.manifest.Exports {
 		export := candidate.manifest.Exports[index]

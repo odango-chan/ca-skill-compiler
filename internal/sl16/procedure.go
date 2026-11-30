@@ -7,8 +7,6 @@ package sl16
 // later passes and are not asserted here.
 
 import (
-	"strings"
-
 	yaml "github.com/odango-chan/ca-skill-compiler/internal/compiler/yamlast"
 )
 
@@ -177,8 +175,13 @@ func parseInputs(path string, node *yaml.Node, diagnostics *[]Diagnostic) []Inpu
 			continue
 		}
 		source, ok := scalarString(value)
-		if !ok || !strings.HasPrefix(source, "context.") || len(source) == len("context.") {
+		if !ok {
 			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, value, "Input source must be a context.* SourcePath"))
+			continue
+		}
+		name, _, validContext := splitContextSource(source)
+		if !validContext || !celIdentifier.MatchString(name) {
+			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, value, "Input source must be a context.<name>[.<path>] SourcePath"))
 			continue
 		}
 		inputs = append(inputs, Input{Name: name, Source: source, Ref: Ref{Node: value, Path: path, Line: value.Line, Column: value.Column}})

@@ -191,9 +191,9 @@ func (v *g4Validator) resolveReference(fromPath, reference string) *LocalSchema 
 		return schema
 	}
 	// File-relative resolution per RFC 3986 (no network, package root only).
-	base := fromPath
-	if index := strings.LastIndex(base, "/"); index >= 0 {
-		base = base[:index+1]
+	base := ""
+	if index := strings.LastIndex(fromPath, "/"); index >= 0 {
+		base = fromPath[:index+1]
 	}
 	candidate := base + trimmed
 	for strings.Contains(candidate, "/../") {
@@ -237,6 +237,14 @@ func (v *g4Validator) validateNode(path string, node *yaml.Node, isRoot bool, di
 			reference, ok := scalarString(value)
 			if !ok {
 				bad(value, "$ref must be a string")
+				continue
+			}
+			if strings.HasPrefix(reference, "#") && reference != "#" {
+				bad(value, "local G.4 $ref fragments are not supported; reference an exact local Schema $id or package path: "+reference)
+				continue
+			}
+			if hasRefSiblings(node) {
+				bad(value, "referenced local G.4 Schema node must not carry assertion keywords beside $ref")
 				continue
 			}
 			target := v.resolveReference(path, reference)
@@ -369,21 +377,17 @@ func g4TypeNames(node *yaml.Node) ([]string, bool) {
 		return nil, false
 	}
 	names := []string{}
-	nulls := 0
-	values := 0
 	for _, item := range node.Content {
 		item = unalias(item)
 		if item == nil || item.Kind != yaml.ScalarNode || item.Tag != "!!str" || !g4Types[item.Value] {
 			return nil, false
 		}
-		if item.Value == "null" {
-			nulls++
-		} else {
-			values++
-		}
 		names = append(names, item.Value)
 	}
-	if nulls != 1 || values != 1 {
+	// The only admitted union is exactly [T, "null"]. [null, T], [null, null],
+	// [T, T] and every other order or multiplicity are rejected rather than
+	// silently reordered or degraded to T.
+	if names[1] != "null" || names[0] == "null" {
 		return nil, false
 	}
 	return names, true

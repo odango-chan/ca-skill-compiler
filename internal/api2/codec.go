@@ -437,6 +437,9 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 		membership[callableID] = export.ID
 	}
 	for id, callable := range callables {
+		if _, ok := membership[id]; !ok {
+			diagnostics = append(diagnostics, invalid("CALLABLE_CAPABILITY_CARDINALITY_INVALID", id, "Callable has no Skill-facing Capability membership"))
+		}
 		if callable.InputSchemaRef != "" {
 			if _, ok := schemas[callable.InputSchemaRef]; !ok {
 				diagnostics = append(diagnostics, invalid("CAPABILITY_SCHEMA_MISMATCH", id, "input Schema reference does not resolve to a Schema export"))
@@ -471,6 +474,16 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 	}
 	if len(manifest.Skills) == 0 {
 		diagnostics = append(diagnostics, invalid("SKILL_MISSING", "", "manifest must describe at least one Skill"))
+	}
+	dependencies := map[string]bool{}
+	for _, dependency := range manifest.DependencyClosure {
+		if dependency.DependencyID == "" || !isURI(dependency.StablePackageID) || dependency.Version == "" {
+			diagnostics = append(diagnostics, invalid("DEPENDENCY_IDENTITY_INVALID", dependency.DependencyID, "dependency closure identity is incomplete"))
+		}
+		if dependencies[dependency.DependencyID] {
+			diagnostics = append(diagnostics, invalid("DEPENDENCY_DUPLICATE", dependency.DependencyID, "duplicate dependency closure entry"))
+		}
+		dependencies[dependency.DependencyID] = true
 	}
 	outputs := map[string]bool{}
 	for _, file := range manifest.OutputFiles {

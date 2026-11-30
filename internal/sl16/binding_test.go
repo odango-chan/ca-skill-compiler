@@ -96,7 +96,7 @@ func capabilityFixture() []api2.Export {
 func TestLinkCapabilitiesOneToOne(t *testing.T) {
 	skill := checkedSkillForLink(t, "mas.x", "operation")
 	snapshot := testSnapshot(t, "mas", "urn:example:mas", capabilityFixture(), "schemas/in.json", "schemas/out.json")
-	bindings, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	bindings, _, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
 	if len(diagnostics) != 0 {
 		t.Fatalf("unexpected diagnostics: %+v", diagnostics)
 	}
@@ -181,7 +181,7 @@ func TestLinkCapabilitiesRejections(t *testing.T) {
 			}
 			skill := checkedSkillForLink(t, "mas.x", stage)
 			snapshot := testSnapshot(t, "mas", "urn:example:mas", tc.exports, tc.extra...)
-			_, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+			_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
 			if !codes(diagnostics)[tc.wantCode] {
 				t.Fatalf("expected %s, got %+v", tc.wantCode, diagnostics)
 			}
@@ -191,7 +191,7 @@ func TestLinkCapabilitiesRejections(t *testing.T) {
 
 func TestLinkCapabilitiesMissingDependencyAndSchemaOnly(t *testing.T) {
 	skill := checkedSkillForLink(t, "mas.x", "operation")
-	_, _, diagnostics := LinkCapabilities(skill, nil)
+	_, _, _, diagnostics := LinkCapabilities(skill, nil)
 	if !codes(diagnostics)["DEPENDENCY_SNAPSHOT_MISSING"] {
 		t.Fatalf("expected DEPENDENCY_SNAPSHOT_MISSING, got %+v", diagnostics)
 	}
@@ -199,7 +199,7 @@ func TestLinkCapabilitiesMissingDependencyAndSchemaOnly(t *testing.T) {
 	schemaOnly := testSnapshot(t, "mas", "urn:example:mas", []api2.Export{
 		{Kind: "schema", ID: "urn:in", Owner: "o", Dialect: "g4", Path: "schemas/in.json"},
 	}, "schemas/in.json")
-	_, closure, diagnostics := LinkCapabilities(skill, []Snapshot{schemaOnly})
+	_, _, closure, diagnostics := LinkCapabilities(skill, []Snapshot{schemaOnly})
 	if !codes(diagnostics)["CAPABILITY_UNRESOLVED"] {
 		t.Fatalf("schema-only capability use must not resolve, got %+v", diagnostics)
 	}

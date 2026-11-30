@@ -26,9 +26,12 @@ function buildRequest() {
   // the three-state wrapper lowering, not just on the event-only path.
   const files = {
     'skills/demo/SKILL.md': '---\nname: demo\ndescription: demo\n---\n',
-    'skills/demo/assurance/contract.yaml': 'when: "event.type == \'nsmf.create-sm-context\' && has(input.optionalField) && input.optionalField == null"\nrequestSchema: schemas/req.schema.yaml\n',
+    'skills/demo/assurance/contract.yaml': 'when: "event.type == \'nsmf.create-sm-context\' && has(input.optionalField) && input.optionalField == null && has(input.optionalArray) && size(input.optionalArray) > 0"\nrequestSchema: schemas/req.schema.yaml\n',
     'skills/demo/assurance/procedure.yaml': 'start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n',
-    'skills/demo/schemas/req.schema.yaml': 'type: object\nadditionalProperties: false\nproperties:\n  optionalField:\n    type: [string, "null"]\n',
+    // nullable [T,"null"] keeps the three-state wrapper lowering in the parity
+    // fixture; the optional array keeps the optional-array presence wrapper and
+    // repeated-item mapping in it too.
+    'skills/demo/schemas/req.schema.yaml': 'type: object\nadditionalProperties: false\nproperties:\n  optionalField:\n    type: [string, "null"]\n  optionalArray:\n    type: array\n    items:\n      type: string\n',
   };
   const encoded = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))

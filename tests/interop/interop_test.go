@@ -122,6 +122,54 @@ func TestGoPythonNullableThreeStateInterop(t *testing.T) {
 	t.Logf("python nullable interop: %s", strings.TrimSpace(string(output)))
 }
 
+const optionalArrayInteropSchema = `type: object
+additionalProperties: false
+properties:
+  optionalArray:
+    type: array
+    items:
+      type: string
+`
+
+func TestGoPythonOptionalArrayThreeStateInterop(t *testing.T) {
+	python := os.Getenv("CEL_INTEROP_PYTHON")
+	if python == "" {
+		t.Skip("CEL_INTEROP_PYTHON is not set: interop is NOT_RUN in this environment")
+	}
+	programs := []string{
+		`has(input.optionalArray)`,
+		`has(input.optionalArray) && size(input.optionalArray) > 0`,
+	}
+	dir := t.TempDir()
+	typesPath := filepath.Join(dir, "when.types.pb")
+	checkedPaths := []string{}
+	for index, when := range programs {
+		checkedExpr, descriptorSet := buildWhenArtifact(t, "demo", when, optionalArrayInteropSchema)
+		if index == 0 {
+			if err := os.WriteFile(typesPath, descriptorSet, 0o644); err != nil {
+				t.Fatalf("write descriptor set: %v", err)
+			}
+		} else if string(descriptorSet) != string(mustRead(t, typesPath)) {
+			t.Fatal("optional-array descriptor sets differ between programs")
+		}
+		checkedPath := filepath.Join(dir, fmt.Sprintf("array-when-%d.checked.pb", index))
+		if err := os.WriteFile(checkedPath, checkedExpr, 0o644); err != nil {
+			t.Fatalf("write checked expr: %v", err)
+		}
+		checkedPaths = append(checkedPaths, checkedPath)
+	}
+	arguments := append([]string{"verify_array.py", typesPath}, checkedPaths...)
+	command := exec.Command(python, arguments...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("python optional-array interop failed: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), `"status": "PASS"`) {
+		t.Fatalf("python optional-array interop did not pass:\n%s", output)
+	}
+	t.Logf("python optional-array interop: %s", strings.TrimSpace(string(output)))
+}
+
 func mustRead(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)

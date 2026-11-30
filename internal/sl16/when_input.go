@@ -4,11 +4,21 @@ package sl16
 // protobuf type environment, compile the CEL expression against it, and apply
 // path-sensitive has()/short-circuit guard analysis.
 //
-// Current slice: object/string/integer/number/boolean/array, nested objects and
-// arrays. Optional (non-required) fields use proto2 presence so has() is a real
-// presence test. Nullable [T, "null"] fields are lowered to a proto2 wrapper
-// message whose oneof distinguishes Explicit Null from a concrete Value, and
-// Missing stays the absence of the wrapper (EC02 §3.5).
+// The lowering is closed and fail-closed: every G.4 type must map to exactly one
+// protobuf type, local $ref nodes are expanded from the already validated
+// Schema closure (never guessed from a file system), and a missing, unsupported
+// or ambiguous type is rejected instead of being degraded to string.
+//
+// Presence model:
+//   - optional scalar / object: proto2 field presence, so has() is a real
+//     presence test and missing stays distinguishable from the zero value.
+//   - optional array: a wrapper message that carries the repeated items, because
+//     a bare repeated field cannot distinguish Missing from an empty array.
+//   - required array: a plain repeated field; the Host request validator owns
+//     "required" presence.
+//   - nullable [T, "null"]: a proto2 wrapper message whose oneof distinguishes
+//     Explicit Null from a concrete Value, with Missing being the absence of the
+//     wrapper (EC02 §3.5). Nullable array items use one wrapper element per item.
 
 import (
 	"fmt"
@@ -39,17 +49,72 @@ type fieldInfo struct {
 	kind     string // G.4 base type once a nullable union is unwrapped
 }
 
+// schemaIndex is the already validated local G.4 closure. The type builder only
+// resolves references that the Schema validator admitted, so Build and Check
+// can never disagree about which local reference is legal.
+type schemaIndex struct {
+	skillName string
+	byID      map[string]*LocalSchema
+	byPath    map[string]*LocalSchema
+}
+
+func newSchemaIndex(closure *RequestSchemaClosure) *schemaIndex {
+	index := &schemaIndex{byID: map[string]*LocalSchema{}, byPath: map[string]*LocalSchema{}}
+	if closure == nil {
+		return index
+	}
+	index.skillName = closure.SkillName
+	add := func(schema *LocalSchema) {
+		if schema == nil {
+			return
+		}
+		index.byPath[schema.Path] = schema
+		if schema.ID != "" {
+			index.byID[schema.ID] = schema
+		}
+	}
+	add(closure.Root)
+	for _, resource := range closure.Resources {
+		add(resource)
+	}
+	return index
+}
+
+func (s *schemaIndex) resolve(fromPath, reference string) *LocalSchema {
+	if strings.HasPrefix(reference, "#") {
+		if reference == "#" {
+			return s.byPath[fromPath]
+		}
+		return nil
+	}
+	if schema, ok := s.byID[reference]; ok {
+		return schema
+	}
+	trimmed := strings.TrimSuffix(reference, "#")
+	if schema, ok := s.byPath["skills/"+s.skillName+"/"+trimmed]; ok {
+		return schema
+	}
+	base := fromPath
+	if index := strings.LastIndex(base, "/"); index >= 0 {
+		base = base[:index+1]
+	}
+	candidate := base + trimmed
+	for strings.Contains(candidate, "/../") {
+		candidate = strings.Replace(candidate, "/../", "/", 1)
+	}
+	return s.byPath[candidate]
+}
+
 type inputTypeBuilder struct {
 	skillName string
+	schemas   *schemaIndex
 	messages  []*descriptorpb.DescriptorProto
 	fields    map[string]fieldInfo // key: input.<path>
 	nextName  int
+	active    map[*yaml.Node]bool
 }
 
-func (b *inputTypeBuilder) messageName(prefix string) string {
-	if prefix == "" {
-		return "Input"
-	}
+func (b *inputTypeBuilder) messageName() string {
 	b.nextName++
 	return "Input_" + fmt.Sprintf("%d", b.nextName)
 }
@@ -57,7 +122,10 @@ func (b *inputTypeBuilder) messageName(prefix string) string {
 // buildInputType lowers the validated local G.4 closure into one proto2 file.
 func buildInputType(closure *RequestSchemaClosure, skillName string) (*descriptorpb.FileDescriptorProto, string, map[string]fieldInfo, []Diagnostic) {
 	diagnostics := []Diagnostic{}
-	builder := &inputTypeBuilder{skillName: skillName, fields: map[string]fieldInfo{}}
+	builder := &inputTypeBuilder{
+		skillName: skillName, schemas: newSchemaIndex(closure),
+		fields: map[string]fieldInfo{}, active: map[*yaml.Node]bool{},
+	}
 	rootName := "Input"
 	builder.addObject(closure.Root.Raw, closure.Root.Path, rootName, "input", &diagnostics)
 	packageName := sl16Package
@@ -75,7 +143,91 @@ func sanitize(value string) string {
 	return replaced
 }
 
+// resolveSchemaRef follows local $ref chains inside the validated closure. It
+// rejects siblings beside $ref, unresolved targets, unsupported fragments and
+// reference cycles so an admitted Schema can never silently lower to a wrong
+// protobuf type.
+func (b *inputTypeBuilder) resolveSchemaRef(node *yaml.Node, sourcePath, context string, diagnostics *[]Diagnostic) (*yaml.Node, string, bool) {
+	seen := map[*yaml.Node]bool{}
+	for {
+		node = unalias(node)
+		if node == nil || node.Kind != yaml.MappingNode {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Message: "G.4 Schema node must be an object: " + context,
+			})
+			return nil, "", false
+		}
+		refNode := child(node, "$ref")
+		if refNode == nil {
+			return node, sourcePath, true
+		}
+		reference, ok := scalarString(refNode)
+		if !ok {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Message: "$ref must be a non-empty string: " + context,
+			})
+			return nil, "", false
+		}
+		if hasRefSiblings(node) {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Message: "referenced G.4 Schema node must not carry assertion keywords beside $ref: " + context,
+			})
+			return nil, "", false
+		}
+		target := b.schemas.resolve(sourcePath, reference)
+		if target == nil {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Message: "local G.4 reference does not resolve inside the validated Schema closure: " + reference,
+			})
+			return nil, "", false
+		}
+		if seen[target.Raw] || target.Raw == node {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Message: "local G.4 reference cycle cannot be lowered: " + reference,
+			})
+			return nil, "", false
+		}
+		seen[node] = true
+		node, sourcePath = target.Raw, target.Path
+	}
+}
+
+func hasRefSiblings(node *yaml.Node) bool {
+	for _, entry := range mappingEntries(node) {
+		key := entry[0]
+		if key == nil {
+			return true
+		}
+		if key.Value == "$ref" {
+			continue
+		}
+		if !g4Annotations[key.Value] {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, pathPrefix string, diagnostics *[]Diagnostic) {
+	node, sourcePath, ok := b.resolveSchemaRef(node, sourcePath, pathPrefix, diagnostics)
+	if !ok {
+		return
+	}
+	if b.active[node] {
+		*diagnostics = append(*diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+			Message: "local G.4 reference cycle cannot be lowered at " + pathPrefix,
+		})
+		return
+	}
+	b.active[node] = true
+	defer delete(b.active, node)
+
 	message := &descriptorpb.DescriptorProto{Name: proto.String(messageName)}
 	b.messages = append(b.messages, message)
 	properties := child(node, "properties")
@@ -102,11 +254,44 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 			})
 			continue
 		}
-		if child(schemaNode, "$ref") != nil {
+		path := pathPrefix + "." + property
+		propertySchema, propertySource, ok := b.resolveSchemaRef(schemaNode, sourcePath, path, diagnostics)
+		if !ok {
+			continue
+		}
+		typeNode := child(propertySchema, "type")
+		names, namesOK := g4TypeNames(typeNode)
+		if !namesOK {
+			// A properties-only node is deterministically an object under JSON
+			// Schema semantics; a node with neither type nor properties has no
+			// honest protobuf mapping and must fail closed. An explicit but
+			// invalid type never falls back to an inferred type.
+			switch {
+			case typeNode != nil:
+				*diagnostics = append(*diagnostics, Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: propertySource,
+					Line: typeNode.Line, Column: typeNode.Column,
+					Message: "G.4 property type is missing, unsupported or not exactly [T, \"null\"]: " + path,
+				})
+				continue
+			case child(propertySchema, "properties") != nil:
+				names = []string{"object"}
+			default:
+				*diagnostics = append(*diagnostics, Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: propertySource,
+					Line: schemaNode.Line, Column: schemaNode.Column,
+					Message: "G.4 property has no lowerable type (missing or unsupported type): " + path,
+				})
+				continue
+			}
+		}
+		nullable := len(names) == 2
+		typeName := names[0]
+		if typeName == "null" {
 			*diagnostics = append(*diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: propertySource,
 				Line: schemaNode.Line, Column: schemaNode.Column,
-				Message: "referenced property type lowering is not implemented in this slice: " + property,
+				Message: "G.4 property type null is not a concrete property type: " + path,
 			})
 			continue
 		}
@@ -117,61 +302,26 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 			Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
 			JsonName: proto.String(property),
 		}
-		path := pathPrefix + "." + property
-		names, namesOK := g4TypeNames(child(schemaNode, "type"))
-		if !namesOK {
-			names = []string{"object"}
-			if child(schemaNode, "properties") == nil {
-				names = []string{"string"}
-			}
-		}
-		nullable := len(names) == 2
-		typeName := names[0]
-		if typeName == "null" {
-			typeName = "string"
-		}
-		b.fields[path] = fieldInfo{optional: !required[property], nullable: nullable, kind: typeName}
+		optional := !required[property]
+		b.fields[path] = fieldInfo{optional: optional, nullable: nullable, kind: typeName}
+
 		if nullable {
-			if !nullableWireType(typeName) {
-				*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Line: schemaNode.Line, Column: schemaNode.Column, Message: "unsupported nullable G.4 property type: " + typeName})
-				continue
-			}
-			if typeName == "object" && child(schemaNode, "properties") == nil {
-				*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Message: "object property must declare properties"})
-				continue
-			}
-			wrapperName := b.messageName(path)
+			wrapperName := b.messageName()
 			field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
 			field.TypeName = proto.String("." + sl16Package + "." + wrapperName)
 			message.Field = append(message.Field, field)
-			b.addNullableWrapper(wrapperName, path, sourcePath, schemaNode, typeName, diagnostics)
+			b.addNullableWrapper(wrapperName, path, propertySource, propertySchema, typeName, diagnostics)
 			continue
 		}
 		switch typeName {
 		case "object":
-			if child(schemaNode, "properties") == nil {
-				*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Message: "object property must declare properties"})
-				continue
-			}
-			nested := b.messageName(path)
-			b.addObject(schemaNode, sourcePath, nested, path, diagnostics)
+			nested := b.messageName()
+			b.addObject(propertySchema, propertySource, nested, path, diagnostics)
 			field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
 			field.TypeName = proto.String("." + sl16Package + "." + nested)
 		case "array":
-			field.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
-			items := child(schemaNode, "items")
-			itemNames, itemOK := g4TypeNames(child(items, "type"))
-			if !itemOK {
-				itemNames = []string{"string"}
-			}
-			itemType := itemNames[0]
-			if itemType == "object" {
-				nested := b.messageName(path + "[]")
-				b.addObject(items, sourcePath, nested, path+"[]", diagnostics)
-				field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-				field.TypeName = proto.String("." + sl16Package + "." + nested)
-			} else {
-				field.Type = protoScalarType(itemType)
+			if !b.addArrayField(field, optional, path, propertySchema, propertySource, diagnostics) {
+				continue
 			}
 		case "string":
 			field.Type = descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum()
@@ -182,11 +332,147 @@ func (b *inputTypeBuilder) addObject(node *yaml.Node, sourcePath, messageName, p
 		case "boolean":
 			field.Type = descriptorpb.FieldDescriptorProto_TYPE_BOOL.Enum()
 		default:
-			*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath, Message: "unsupported G.4 property type: " + typeName})
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: propertySource,
+				Line: schemaNode.Line, Column: schemaNode.Column,
+				Message: "unsupported G.4 property type: " + typeName,
+			})
 			continue
 		}
 		message.Field = append(message.Field, field)
 	}
+}
+
+// addArrayField emits the array field. A required array is a bare repeated
+// field. An optional array is wrapped in a message so Missing, empty and
+// non-empty stay distinguishable. A nullable array keeps the three-state
+// wrapper, whose value branch carries the repeated items.
+func (b *inputTypeBuilder) addArrayField(field *descriptorpb.FieldDescriptorProto, optional bool, path string, schemaNode *yaml.Node, sourcePath string, diagnostics *[]Diagnostic) bool {
+	items, itemsSource, ok := b.arrayItems(schemaNode, sourcePath, path, diagnostics)
+	if !ok {
+		return false
+	}
+	switch {
+	case !optional:
+		field.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+		return b.setElementType(field, items, itemsSource, path, diagnostics)
+	default:
+		wrapperName := b.messageName()
+		field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		field.TypeName = proto.String("." + sl16Package + "." + wrapperName)
+		b.addArrayValueMessage(wrapperName, path, items, itemsSource, diagnostics)
+		return true
+	}
+}
+
+func (b *inputTypeBuilder) arrayItems(schemaNode *yaml.Node, sourcePath, path string, diagnostics *[]Diagnostic) (*yaml.Node, string, bool) {
+	items := child(schemaNode, "items")
+	if items == nil {
+		*diagnostics = append(*diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+			Line: schemaNode.Line, Column: schemaNode.Column,
+			Message: "G.4 array property must declare a single items Schema: " + path,
+		})
+		return nil, "", false
+	}
+	if items.Kind == yaml.SequenceNode {
+		*diagnostics = append(*diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+			Line: items.Line, Column: items.Column,
+			Message: "G.4 items must be a single Schema, not a tuple: " + path,
+		})
+		return nil, "", false
+	}
+	return b.resolveSchemaRef(items, sourcePath, path+"[]", diagnostics)
+}
+
+// addArrayValueMessage emits a message whose single repeated field holds the
+// array items. It is the value branch of a nullable array and the presence
+// wrapper of an optional non-nullable array.
+func (b *inputTypeBuilder) addArrayValueMessage(messageName, path string, items *yaml.Node, itemsSource string, diagnostics *[]Diagnostic) {
+	message := &descriptorpb.DescriptorProto{Name: proto.String(messageName)}
+	b.messages = append(b.messages, message)
+	field := &descriptorpb.FieldDescriptorProto{
+		Name:     proto.String("items"),
+		Number:   proto.Int32(1),
+		JsonName: proto.String("items"),
+	}
+	if !b.setElementType(field, items, itemsSource, path, diagnostics) {
+		return
+	}
+	message.Field = append(message.Field, field)
+}
+
+// setElementType maps one array item Schema to a repeated protobuf element.
+// Nullable items get one wrapper message per element; nested arrays get a list
+// message because protobuf has no repeated repeated field.
+func (b *inputTypeBuilder) setElementType(field *descriptorpb.FieldDescriptorProto, items *yaml.Node, sourcePath, path string, diagnostics *[]Diagnostic) bool {
+	typeNode := child(items, "type")
+	names, namesOK := g4TypeNames(typeNode)
+	if !namesOK {
+		switch {
+		case typeNode != nil:
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Line: typeNode.Line, Column: typeNode.Column,
+				Message: "G.4 array item type is missing, unsupported or not exactly [T, \"null\"]: " + path,
+			})
+			return false
+		case child(items, "properties") != nil:
+			names = []string{"object"}
+		default:
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+				Line: items.Line, Column: items.Column,
+				Message: "G.4 array items have no lowerable type (missing or unsupported type): " + path,
+			})
+			return false
+		}
+	}
+	nullable := len(names) == 2
+	typeName := names[0]
+	if typeName == "null" {
+		*diagnostics = append(*diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+			Line: items.Line, Column: items.Column,
+			Message: "G.4 array item type null is not a concrete item type: " + path,
+		})
+		return false
+	}
+	field.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+	if nullable {
+		wrapperName := b.messageName()
+		field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		field.TypeName = proto.String("." + sl16Package + "." + wrapperName)
+		b.addNullableWrapper(wrapperName, path+"[]", sourcePath, items, typeName, diagnostics)
+		return true
+	}
+	switch typeName {
+	case "object":
+		nested := b.messageName()
+		b.addObject(items, sourcePath, nested, path+"[]", diagnostics)
+		field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		field.TypeName = proto.String("." + sl16Package + "." + nested)
+	case "array":
+		inner, innerSource, ok := b.arrayItems(items, sourcePath, path+"[]", diagnostics)
+		if !ok {
+			return false
+		}
+		nested := b.messageName()
+		b.addArrayValueMessage(nested, path+"[]", inner, innerSource, diagnostics)
+		field.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		field.TypeName = proto.String("." + sl16Package + "." + nested)
+	case "string", "integer", "number", "boolean":
+		field.Type = protoScalarType(typeName)
+	default:
+		*diagnostics = append(*diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: sourcePath,
+			Line: items.Line, Column: items.Column,
+			Message: "unsupported G.4 array item type: " + typeName,
+		})
+		return false
+	}
+	return true
 }
 
 func protoScalarType(name string) *descriptorpb.FieldDescriptorProto_Type {
@@ -200,14 +486,6 @@ func protoScalarType(name string) *descriptorpb.FieldDescriptorProto_Type {
 		value = descriptorpb.FieldDescriptorProto_TYPE_BOOL
 	}
 	return value.Enum()
-}
-
-func nullableWireType(name string) bool {
-	switch name {
-	case "object", "array", "string", "integer", "number", "boolean":
-		return true
-	}
-	return false
 }
 
 // addNullableWrapper emits the AC-013-01 validated wrapper for one nullable
@@ -227,43 +505,23 @@ func (b *inputTypeBuilder) addNullableWrapper(wrapperName, path, sourcePath stri
 	}
 	switch typeName {
 	case "object":
-		valueName := b.messageName(path + ".value")
+		valueName := b.messageName()
 		valueField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
 		valueField.TypeName = proto.String("." + sl16Package + "." + valueName)
 		wrapper.Field = append(wrapper.Field, valueField)
 		b.messages = append(b.messages, wrapper)
 		b.addObject(schemaNode, sourcePath, valueName, path, diagnostics)
 	case "array":
-		valueName := b.messageName(path + ".value")
-		valueMessage := &descriptorpb.DescriptorProto{Name: proto.String(valueName)}
-		itemField := &descriptorpb.FieldDescriptorProto{
-			Name:     proto.String("items"),
-			Number:   proto.Int32(1),
-			Label:    descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum(),
-			JsonName: proto.String("items"),
+		items, itemsSource, ok := b.arrayItems(schemaNode, sourcePath, path, diagnostics)
+		if !ok {
+			return
 		}
-		items := child(schemaNode, "items")
-		itemNames, itemOK := g4TypeNames(child(items, "type"))
-		if !itemOK {
-			itemNames = []string{"string"}
-		}
-		itemType := itemNames[0]
-		if itemType == "object" {
-			itemName := b.messageName(path + "[].value")
-			itemField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-			itemField.TypeName = proto.String("." + sl16Package + "." + itemName)
-			valueMessage.Field = append(valueMessage.Field, itemField)
-			wrapper.Field = append(wrapper.Field, valueField)
-			b.messages = append(b.messages, wrapper, valueMessage)
-			b.addObject(items, sourcePath, itemName, path+"[]", diagnostics)
-		} else {
-			itemField.Type = protoScalarType(itemType)
-			valueMessage.Field = append(valueMessage.Field, itemField)
-			wrapper.Field = append(wrapper.Field, valueField)
-			b.messages = append(b.messages, wrapper, valueMessage)
-		}
+		valueName := b.messageName()
 		valueField.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
 		valueField.TypeName = proto.String("." + sl16Package + "." + valueName)
+		wrapper.Field = append(wrapper.Field, valueField)
+		b.messages = append(b.messages, wrapper)
+		b.addArrayValueMessage(valueName, path, items, itemsSource, diagnostics)
 	default:
 		valueField.Type = protoScalarType(typeName)
 		wrapper.Field = append(wrapper.Field, valueField)

@@ -56,7 +56,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
 		}
-		bindings, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
+		bindings, _, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
 		if hasError(linkDiagnostics) {
 			return nil, failedResult(convertDiagnostics(linkDiagnostics))
 		}
@@ -76,6 +76,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 			Message: "BuildRequest selected no Assurance Skill",
 		}})
 	}
+	manifest.DependencyClosure = dedupeDependencies(manifest.DependencyClosure)
 	sort.SliceStable(manifest.DependencyClosure, func(i, j int) bool {
 		return manifest.DependencyClosure[i].DependencyID < manifest.DependencyClosure[j].DependencyID
 	})
@@ -429,6 +430,23 @@ func closureToDependencies(closure []PackageClosure) []api2.Dependency {
 			Version: entry.Version, Publisher: entry.Publisher,
 			CallableExports: entry.CallableExports, SchemaExports: entry.SchemaExports,
 		})
+	}
+	return result
+}
+
+// dedupeDependencies keeps one entry per resolved dependency identity when
+// multiple Skills in the same request share it. An identity conflict for the
+// same alias cannot reach Build (BuildRequest rejects duplicate aliases), so
+// the first entry is authoritative.
+func dedupeDependencies(dependencies []api2.Dependency) []api2.Dependency {
+	seen := map[string]bool{}
+	result := make([]api2.Dependency, 0, len(dependencies))
+	for _, dependency := range dependencies {
+		if seen[dependency.DependencyID] {
+			continue
+		}
+		seen[dependency.DependencyID] = true
+		result = append(result, dependency)
 	}
 	return result
 }

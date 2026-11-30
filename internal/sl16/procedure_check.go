@@ -18,9 +18,26 @@ func checkProcedure(skill *Skill, diagnostics *[]Diagnostic) {
 	}
 	procedure := skill.Procedure
 	grants := map[string]bool{}
+	contexts := map[string]bool{}
 	if skill.Contract != nil {
 		for _, capability := range skill.Contract.Capabilities {
 			grants[capability.ID] = true
+		}
+		for _, context := range skill.Contract.Contexts {
+			contexts[context.Name] = true
+		}
+	}
+	for _, input := range procedure.Inputs {
+		name, _, ok := splitContextSource(input.Source)
+		if !ok {
+			continue
+		}
+		if !contexts[name] {
+			*diagnostics = append(*diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SOURCE_PATH_INVALID",
+				Path: input.Ref.Path, Line: input.Ref.Line, Column: input.Ref.Column,
+				Message: "Procedure input source does not bind a declared Context: " + input.Source,
+			})
 		}
 	}
 	used := map[string]bool{}
