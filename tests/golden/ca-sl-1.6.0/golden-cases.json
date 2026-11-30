@@ -1,0 +1,176 @@
+{
+  "goldenVersion": "1.6.0",
+  "status": "RELEASE_READY",
+  "designSha": "9061fe45a5f36d529dc3060348355c6909ad98a7",
+  "purpose": "Declarative conformance expectations; compiler executable test harness / real validation still NOT_RUN.",
+  "cases": [
+    {
+      "id": "G0-001",
+      "domain": "ASSURANCE",
+      "scenario": "SKILL_ONLY",
+      "expected": "STATIC_ACCEPT",
+      "description": "SKILL.md-only package has no assurance, no when"
+    },
+    {
+      "id": "G0-002",
+      "domain": "ASSURANCE",
+      "scenario": "SKILL_FRONTMATTER_WHEN",
+      "expected": "UNKNOWN_FIELD",
+      "description": "SKILL.md front matter attempts when"
+    },
+    {
+      "id": "G0-003",
+      "domain": "WHEN",
+      "scenario": "EVENT_TYPE_ONLY",
+      "expected": "STATIC_ACCEPT",
+      "description": "event.type == \"nsmf.create-sm-context\"; requestSchema absent"
+    },
+    {
+      "id": "G0-004",
+      "domain": "WHEN",
+      "scenario": "UNKNOWN_EVENT_MEMBER",
+      "expected": "CEL_INVALID",
+      "description": "event.id == \"x\""
+    },
+    {
+      "id": "G0-005",
+      "domain": "EVENT",
+      "scenario": "TYPE_MISSING",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "description": "event={}"
+    },
+    {
+      "id": "G0-006",
+      "domain": "EVENT",
+      "scenario": "TYPE_NULL",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "description": "event={type:null}"
+    },
+    {
+      "id": "G0-007",
+      "domain": "EVENT",
+      "scenario": "TYPE_EMPTY",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "description": "event={type:\"\"}"
+    },
+    {
+      "id": "G0-008",
+      "domain": "EVENT",
+      "scenario": "TYPE_NON_STRING",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "description": "event={type:10}"
+    },
+    {
+      "id": "G0-009",
+      "domain": "WHEN",
+      "scenario": "INPUT_WITHOUT_SCHEMA",
+      "expected": "CEL_INVALID",
+      "description": "input.requestType == \"INITIAL_REQUEST\""
+    },
+    {
+      "id": "G0-010",
+      "domain": "WHEN",
+      "scenario": "OPTIONAL_INPUT_UNGUARDED",
+      "expected": "CEL_INVALID",
+      "description": "input.requestType == \"INITIAL_REQUEST\" with optional typed requestSchema"
+    },
+    {
+      "id": "G0-011",
+      "domain": "WHEN",
+      "scenario": "OPTIONAL_INPUT_GUARDED",
+      "expected": "STATIC_ACCEPT",
+      "description": "has(input.requestType) && input.requestType == \"INITIAL_REQUEST\""
+    },
+    {
+      "id": "G0-012",
+      "domain": "WHEN",
+      "scenario": "OPTIONAL_INPUT_WRONG_TYPE",
+      "expected": "CEL_INVALID",
+      "description": "has(input.requestType) && input.requestType == 1"
+    },
+    {
+      "id": "G0-013",
+      "domain": "WHEN",
+      "scenario": "NULLABLE_FIELD_UNGUARDED",
+      "expected": "CEL_INVALID",
+      "description": "input.optionalField == \"x\" with nullable typed requestSchema"
+    },
+    {
+      "id": "G0-014",
+      "domain": "WHEN",
+      "scenario": "WHEN_FALSE_OR_RUNTIME_ERROR",
+      "expected": "EXCLUDE_NO_FALLBACK",
+      "description": "when false or runtime error cannot enter unguarded candidates"
+    },
+    {
+      "id": "G0-015",
+      "domain": "G4",
+      "scenario": "LOCAL_CLOSED_OBJECT",
+      "expected": "SCHEMA_ACCEPT",
+      "description": "local G4 object schema declares additionalProperties:false"
+    },
+    {
+      "id": "G0-016",
+      "domain": "G4",
+      "scenario": "LOCAL_OPEN_OBJECT",
+      "expected": "SCHEMA_INVALID",
+      "description": "local G4 object schema lacks additionalProperties:false"
+    },
+    {
+      "id": "G0-017",
+      "domain": "G4",
+      "scenario": "LOCAL_UNSUPPORTED_ALLOF",
+      "expected": "SCHEMA_INVALID",
+      "description": "local G4 has allOf"
+    },
+    {
+      "id": "G0-018",
+      "domain": "OAS3",
+      "scenario": "PINNED_SINGLE_REF_ALIAS",
+      "expected": "SCHEMA_ACCEPT",
+      "description": "Skill-owned alias contains only $ref to pinned OAS3 components/schemas"
+    },
+    {
+      "id": "G0-019",
+      "domain": "OAS3",
+      "scenario": "REF_ALIAS_SIBLING",
+      "expected": "SCHEMA_INVALID",
+      "description": "alias contains $ref and additionalProperties sibling"
+    },
+    {
+      "id": "G0-020",
+      "domain": "OAS3",
+      "scenario": "OAS_NATIVE_ADDITIONAL_PROPERTIES",
+      "expected": "SCHEMA_ACCEPT",
+      "description": "external OAS3 target omits additionalProperties; default remains allowed"
+    },
+    {
+      "id": "G0-021",
+      "domain": "OAS3",
+      "scenario": "UNSELECTED_INVALID_CLOSURE",
+      "expected": "SCHEMA_ACCEPT",
+      "description": "unreachable invalid OAS3 operation does not invalidate selected root"
+    },
+    {
+      "id": "G0-022",
+      "domain": "OAS3",
+      "scenario": "REACHABLE_UNRESOLVED_REF",
+      "expected": "SCHEMA_INVALID",
+      "description": "selected pinned OAS3 closure contains unresolved ref"
+    },
+    {
+      "id": "G0-023",
+      "domain": "WHEN",
+      "scenario": "UNGUARDED_UNION_FIELD",
+      "expected": "CEL_INVALID",
+      "description": "optional union field not required in every satisfiable branch"
+    },
+    {
+      "id": "G0-024",
+      "domain": "WHEN",
+      "scenario": "GUARDED_UNION_FIELD",
+      "expected": "STATIC_ACCEPT",
+      "description": "has(input.field) && input.field == \"v\" on path-safe union typed field"
+    }
+  ]
+}

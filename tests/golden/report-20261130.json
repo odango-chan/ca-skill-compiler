@@ -1,0 +1,230 @@
+{
+  "blockedCases": 7,
+  "cases": [
+    {
+      "actual": "STATIC_ACCEPT",
+      "codes": [],
+      "domain": "ASSURANCE",
+      "expected": "STATIC_ACCEPT",
+      "id": "G0-001",
+      "scenario": "SKILL_ONLY",
+      "status": "PASS"
+    },
+    {
+      "actual": "UNKNOWN_FIELD",
+      "codes": [
+        "UNKNOWN_FIELD"
+      ],
+      "domain": "ASSURANCE",
+      "expected": "UNKNOWN_FIELD",
+      "id": "G0-002",
+      "scenario": "SKILL_FRONTMATTER_WHEN",
+      "status": "PASS"
+    },
+    {
+      "actual": "STATIC_ACCEPT",
+      "codes": [],
+      "domain": "WHEN",
+      "expected": "STATIC_ACCEPT",
+      "id": "G0-003",
+      "scenario": "EVENT_TYPE_ONLY",
+      "status": "PASS"
+    },
+    {
+      "actual": "CEL_INVALID",
+      "codes": [
+        "CEL_INVALID"
+      ],
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-004",
+      "scenario": "UNKNOWN_EVENT_MEMBER",
+      "status": "PASS"
+    },
+    {
+      "domain": "EVENT",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "id": "G0-005",
+      "owner": "F02/SR-005/006",
+      "scenario": "TYPE_MISSING",
+      "status": "NOT_APPLICABLE_HOST"
+    },
+    {
+      "domain": "EVENT",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "id": "G0-006",
+      "owner": "F02/SR-005/006",
+      "scenario": "TYPE_NULL",
+      "status": "NOT_APPLICABLE_HOST"
+    },
+    {
+      "domain": "EVENT",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "id": "G0-007",
+      "owner": "F02/SR-005/006",
+      "scenario": "TYPE_EMPTY",
+      "status": "NOT_APPLICABLE_HOST"
+    },
+    {
+      "domain": "EVENT",
+      "expected": "EVENT_INVALID_PRE_SELECTION",
+      "id": "G0-008",
+      "owner": "F02/SR-005/006",
+      "scenario": "TYPE_NON_STRING",
+      "status": "NOT_APPLICABLE_HOST"
+    },
+    {
+      "actual": "CEL_INVALID",
+      "codes": [
+        "CEL_INVALID"
+      ],
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-009",
+      "scenario": "INPUT_WITHOUT_SCHEMA",
+      "status": "PASS"
+    },
+    {
+      "actual": "CEL_INVALID",
+      "codes": [
+        "CEL_INVALID"
+      ],
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-010",
+      "scenario": "OPTIONAL_INPUT_UNGUARDED",
+      "status": "PASS"
+    },
+    {
+      "actual": "STATIC_ACCEPT",
+      "codes": [],
+      "domain": "WHEN",
+      "expected": "STATIC_ACCEPT",
+      "id": "G0-011",
+      "scenario": "OPTIONAL_INPUT_GUARDED",
+      "status": "PASS"
+    },
+    {
+      "actual": "CEL_INVALID",
+      "codes": [
+        "CEL_INVALID"
+      ],
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-012",
+      "scenario": "OPTIONAL_INPUT_WRONG_TYPE",
+      "status": "PASS"
+    },
+    {
+      "actual": "CEL_INVALID",
+      "codes": [
+        "CEL_INVALID"
+      ],
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-013",
+      "note": "interim: nullable lowering reports CEL_INVALID explicitly; Explicit-Null/Missing lowering is not implemented",
+      "scenario": "NULLABLE_FIELD_UNGUARDED",
+      "status": "PASS_WITH_LIMITATION"
+    },
+    {
+      "domain": "WHEN",
+      "expected": "EXCLUDE_NO_FALLBACK",
+      "id": "G0-014",
+      "owner": "F02/SR-005/006",
+      "scenario": "WHEN_FALSE_OR_RUNTIME_ERROR",
+      "status": "NOT_APPLICABLE_HOST"
+    },
+    {
+      "actual": "STATIC_ACCEPT",
+      "codes": [],
+      "domain": "G4",
+      "expected": "SCHEMA_ACCEPT",
+      "id": "G0-015",
+      "scenario": "LOCAL_CLOSED_OBJECT",
+      "status": "PASS"
+    },
+    {
+      "actual": "SCHEMA_INVALID",
+      "codes": [
+        "SCHEMA_INVALID"
+      ],
+      "domain": "G4",
+      "expected": "SCHEMA_INVALID",
+      "id": "G0-016",
+      "scenario": "LOCAL_OPEN_OBJECT",
+      "status": "PASS"
+    },
+    {
+      "actual": "SCHEMA_INVALID",
+      "codes": [
+        "SCHEMA_INVALID"
+      ],
+      "domain": "G4",
+      "expected": "SCHEMA_INVALID",
+      "id": "G0-017",
+      "scenario": "LOCAL_UNSUPPORTED_ALLOF",
+      "status": "PASS"
+    },
+    {
+      "domain": "OAS3",
+      "expected": "SCHEMA_ACCEPT",
+      "id": "G0-018",
+      "owner": "SR-031 Source Bundle",
+      "scenario": "PINNED_SINGLE_REF_ALIAS",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "OAS3",
+      "expected": "SCHEMA_INVALID",
+      "id": "G0-019",
+      "owner": "SR-031 Source Bundle",
+      "scenario": "REF_ALIAS_SIBLING",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "OAS3",
+      "expected": "SCHEMA_ACCEPT",
+      "id": "G0-020",
+      "owner": "SR-031 Source Bundle",
+      "scenario": "OAS_NATIVE_ADDITIONAL_PROPERTIES",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "OAS3",
+      "expected": "SCHEMA_ACCEPT",
+      "id": "G0-021",
+      "owner": "SR-031 Source Bundle",
+      "scenario": "UNSELECTED_INVALID_CLOSURE",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "OAS3",
+      "expected": "SCHEMA_INVALID",
+      "id": "G0-022",
+      "owner": "SR-031 Source Bundle",
+      "scenario": "REACHABLE_UNRESOLVED_REF",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "WHEN",
+      "expected": "CEL_INVALID",
+      "id": "G0-023",
+      "owner": "SR-031 Source Bundle / OAS3 union",
+      "scenario": "UNGUARDED_UNION_FIELD",
+      "status": "BLOCKED_SR031"
+    },
+    {
+      "domain": "WHEN",
+      "expected": "STATIC_ACCEPT",
+      "id": "G0-024",
+      "owner": "SR-031 Source Bundle / OAS3 union",
+      "scenario": "GUARDED_UNION_FIELD",
+      "status": "BLOCKED_SR031"
+    }
+  ],
+  "compilerRuns": 12,
+  "fileSHA256": "092667805567c931f9b3f58db95d00e3f6461bd15f11d7128c2989f5a6c3516b",
+  "goldenVersion": "1.6.0",
+  "hostCases": 5
+}
