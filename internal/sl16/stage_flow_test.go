@@ -84,6 +84,48 @@ nodes:
 	}
 }
 
+func TestProducerSkippedByOperationRouteIsUnavailable(t *testing.T) {
+	procedure := `start: n1
+nodes:
+  n1:
+    operation:
+      capability: mas.x
+      arguments:
+        supi: abc
+      routes:
+        SUCCEEDED: n2
+    observation:
+      capability: mas.obs
+      arguments:
+        supi: abc
+      routes:
+        SUCCEEDED: n3
+  n2:
+    operation:
+      capability: mas.x
+      arguments:
+        supi: n1.observation.output.value
+      routes:
+        SUCCEEDED: SUCCEEDED
+  n3:
+    operation:
+      capability: mas.x
+      arguments:
+        supi: abc
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	skill := argumentSkill(t, `dependencies:
+  mas: urn:example:mas
+capabilities:
+  - mas.x
+  - mas.obs
+`, procedure, "")
+	if _, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{argumentSnapshotDefault(t)}); !codes(diagnostics)["SOURCE_NOT_AVAILABLE"] {
+		t.Fatalf("observation skipped by an operation route was treated as produced: %+v", diagnostics)
+	}
+}
+
 func TestProducerOnEveryNormalPathIsAvailable(t *testing.T) {
 	procedure := `start: n1
 nodes:
