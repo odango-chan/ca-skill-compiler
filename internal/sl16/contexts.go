@@ -13,7 +13,6 @@ package sl16
 
 import (
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/odango-chan/ca-skill-compiler/internal/api2"
@@ -339,10 +338,10 @@ func (i *snapshotSchemaIndex) exportedRoot(path, pointer string) (*yaml.Node, st
 	if pointer == "" || pointer == "#" {
 		return root, ""
 	}
-	if !strings.HasPrefix(pointer, "#/") {
+	if !strings.HasPrefix(pointer, "#") || (len(pointer) > 1 && !strings.HasPrefix(pointer, "#/")) {
 		return nil, "Context Schema export pointer must be a JSON Pointer fragment: " + pointer
 	}
-	target, problem := jsonPointer(root, strings.TrimPrefix(pointer, "#/"))
+	target, problem := jsonPointer(root, pointer[1:])
 	if problem != "" {
 		return nil, problem
 	}
@@ -464,7 +463,7 @@ func (i *snapshotSchemaIndex) deref(node *yaml.Node, currentPath string) (*yaml.
 			if !ok {
 				return nil, currentPath, "Context Schema pointer root cannot be parsed: " + currentPath
 			}
-			target, problem := jsonPointer(root, strings.TrimPrefix(reference, "#/"))
+			target, problem := jsonPointer(root, reference[1:])
 			if problem != "" {
 				return nil, currentPath, problem
 			}
@@ -503,7 +502,7 @@ func (i *snapshotSchemaIndex) resolveTarget(fromPath, reference string) (*yaml.N
 			if fragment == "" {
 				return root, fromPath, ""
 			}
-			target, problem := jsonPointer(root, strings.TrimPrefix(fragment, "/"))
+			target, problem := jsonPointer(root, fragment)
 			return target, fromPath, problem
 		}
 		root, candidate, problem := i.resolveFile(fromPath, filePart)
@@ -513,7 +512,7 @@ func (i *snapshotSchemaIndex) resolveTarget(fromPath, reference string) (*yaml.N
 		if fragment == "" {
 			return root, candidate, ""
 		}
-		target, problem := jsonPointer(root, strings.TrimPrefix(fragment, "/"))
+		target, problem := jsonPointer(root, fragment)
 		if problem != "" {
 			return nil, candidate, problem
 		}
@@ -535,19 +534,33 @@ func (i *snapshotSchemaIndex) resolveFile(fromPath, reference string) (*yaml.Nod
 	return nil, "", "Context Schema reference does not resolve inside the snapshot: " + reference
 }
 
-func jsonPointer(root *yaml.Node, pointer string) (*yaml.Node, string) {
+// jsonPointer resolves a RFC 6901 JSON Pointer *fragment* — the part after
+// "#", i.e. "" for the whole document or "/token/token". The fragment must
+// start with "/"; "~" escapes are exactly ~0 / ~1; array indexes must be
+// canonical decimal (no leading zeros, no sign). This is the single parser used
+// by Context export Pointers and every $ref fragment.
+func jsonPointer(root *yaml.Node, fragment string) (*yaml.Node, string) {
 	node := unalias(root)
-	for _, raw := range strings.Split(pointer, "/") {
-		segment := strings.ReplaceAll(strings.ReplaceAll(raw, "~1", "/"), "~0", "~")
+	if fragment == "" {
+		return node, ""
+	}
+	if !strings.HasPrefix(fragment, "/") {
+		return nil, "Context Schema pointer fragment must start with '/': " + fragment
+	}
+	for _, raw := range strings.Split(fragment[1:], "/") {
+		segment, problem := decodePointerToken(raw)
+		if problem != "" {
+			return nil, problem
+		}
 		switch node.Kind {
 		case yaml.MappingNode:
 			node = unalias(child(node, segment))
 		case yaml.SequenceNode:
-			position, err := strconv.Atoi(segment)
-			if err != nil {
-				return nil, "Context Schema pointer index is invalid: " + segment
+			position, ok := canonicalArrayIndex(segment)
+			if !ok {
+				return nil, "Context Schema pointer array index is not canonical: " + segment
 			}
-			if position < 0 || position >= len(node.Content) {
+			if position >= len(node.Content) {
 				return nil, "Context Schema pointer index is out of range: " + segment
 			}
 			node = unalias(node.Content[position])
@@ -555,8 +568,56 @@ func jsonPointer(root *yaml.Node, pointer string) (*yaml.Node, string) {
 			return nil, "Context Schema pointer traverses a non-container node: " + segment
 		}
 		if node == nil {
-			return nil, "Context Schema pointer does not resolve: " + pointer
+			return nil, "Context Schema pointer does not resolve: " + fragment
 		}
 	}
 	return node, ""
+}
+
+func decodePointerToken(raw string) (string, string) {
+	var builder strings.Builder
+	for index := 0; index < len(raw); index++ {
+		if raw[index] != '~' {
+			builder.WriteByte(raw[index])
+			continue
+		}
+		if index+1 >= len(raw) {
+			return "", "Context Schema pointer has a dangling '~' escape: " + raw
+		}
+		switch raw[index+1] {
+		case '0':
+			builder.WriteByte('~')
+		case '1':
+			builder.WriteByte('/')
+		default:
+			return "", "Context Schema pointer has an invalid '~' escape: " + raw
+		}
+		index++
+	}
+	return builder.String(), ""
+}
+
+// canonicalArrayIndex accepts only RFC 6901 array indexes: "0" or a non-zero
+// decimal without leading zeros or sign.
+func canonicalArrayIndex(segment string) (int, bool) {
+	if segment == "" {
+		return 0, false
+	}
+	if segment == "0" {
+		return 0, true
+	}
+	if segment[0] < '1' || segment[0] > '9' {
+		return 0, false
+	}
+	value := 0
+	for index := 0; index < len(segment); index++ {
+		if segment[index] < '0' || segment[index] > '9' {
+			return 0, false
+		}
+		value = value*10 + int(segment[index]-'0')
+		if value > 1<<20 {
+			return 0, false
+		}
+	}
+	return value, true
 }

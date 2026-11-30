@@ -196,7 +196,11 @@ func defaultValidationScope() api2.ValidationScope {
 			"ca-sl-1.6.0.capability-binding",
 			"ca-sl-1.6.0.context-binding",
 			"ca-sl-1.6.0.procedure-arguments",
+			"ca-sl-1.6.0.source-path-presence",
+			"ca-sl-1.6.0.producer-stage-availability",
 			"ca-sl-1.6.0.predicate-signature",
+			"ca-sl-1.6.0.predicate-local-schema",
+			"ca-sl-1.6.0.predicate-evidence",
 		},
 		NotValidated: []string{
 			"runtime-selection",
@@ -204,6 +208,7 @@ func defaultValidationScope() api2.ValidationScope {
 			"production-qualification",
 			"script-registry-binding",
 			"dependency-schema-keyword-validation",
+			"predicate-evidence-guarantee-link",
 		},
 	}
 }

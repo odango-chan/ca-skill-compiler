@@ -1,6 +1,6 @@
 package sl16
 
-// Procedure argument semantics (CA-SL 1.6.0 §5.3, §6.2, §7).
+// Procedure argument semantics (CA-SL 1.6.0 §5.3, §6.2, §7, §8).
 //
 // Structural parsing alone is not enough. Every Operation / Observation
 // argument map must bind exactly to the linked Callable Input Schema, and every
@@ -12,6 +12,15 @@ package sl16
 // snapshots, the resolved Capability bindings, the resolved Context bindings
 // and the parsed Predicate definitions are all available. Check stays
 // package-independent and cannot claim this pass.
+//
+// SourcePath semantics:
+//   - every field on the path must be guaranteed present, otherwise the value
+//     could be Missing at runtime and is rejected (no implicit null);
+//   - the selected node is dereferenced with the *source* snapshot index, never
+//     with the target argument's index;
+//   - a `<node>.<stage>.output` producer must be guaranteed to have completed on
+//     every path to the consumer stage, which is a stage-level CFG fact rather
+//     than Node dominance.
 
 import (
 	"fmt"
@@ -31,17 +40,31 @@ type argumentTarget struct {
 	path      string
 }
 
+type resolvedPath struct {
+	node    *yaml.Node
+	path    string
+	index   *snapshotSchemaIndex
+	present bool
+}
+
 type argumentContext struct {
-	skill      *CheckedSkill
-	procedure  *Procedure
-	bindings   map[string]CapabilityBinding
-	contexts   map[string]ContextBinding
-	resolved   map[string]resolvedSnapshot
-	indexes    map[string]*snapshotSchemaIndex
-	local      *snapshotSchemaIndex
-	inputs     map[string]Input
-	defs       map[string]*PredicateDef
-	dominators map[string]map[string]bool
+	skill     *CheckedSkill
+	procedure *Procedure
+	bindings  map[string]CapabilityBinding
+	contexts  map[string]ContextBinding
+	resolved  map[string]resolvedSnapshot
+	indexes   map[string]*snapshotSchemaIndex
+	inputs    map[string]Input
+	defs      map[string]*PredicateDef
+	flow      *stageFlow
+	local     map[string]*localSchemaEntry
+}
+
+type localSchemaEntry struct {
+	root    *yaml.Node
+	index   *snapshotSchemaIndex
+	path    string
+	problem string
 }
 
 // validateProcedureArguments is the Procedure argument / Predicate signature
@@ -56,6 +79,7 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 		bindings: map[string]CapabilityBinding{}, contexts: map[string]ContextBinding{},
 		resolved: map[string]resolvedSnapshot{}, indexes: map[string]*snapshotSchemaIndex{},
 		inputs: map[string]Input{}, defs: map[string]*PredicateDef{},
+		local: map[string]*localSchemaEntry{},
 	}
 	for _, candidate := range resolved {
 		context.resolved[candidate.snapshot.Alias] = candidate
@@ -74,14 +98,14 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 			context.defs[definition.ID] = definition
 		}
 	}
-	context.dominators = context.computeDominators()
+	context.flow = newStageFlow(skill.Procedure)
 
 	for _, node := range skill.Procedure.Nodes {
 		if node.Operation != nil && node.Operation.Capability != "" {
-			diagnostics = append(diagnostics, context.validateNamedArguments(node, node.Operation.Capability, node.Operation.Arguments, node.Operation.Ref)...)
+			diagnostics = append(diagnostics, context.validateNamedArguments(node, "operation", node.Operation.Capability, node.Operation.Arguments, node.Operation.Ref)...)
 		}
 		if node.Observation != nil && node.Observation.Capability != "" {
-			diagnostics = append(diagnostics, context.validateNamedArguments(node, node.Observation.Capability, node.Observation.Arguments, node.Observation.Ref)...)
+			diagnostics = append(diagnostics, context.validateNamedArguments(node, "observation", node.Observation.Capability, node.Observation.Arguments, node.Observation.Ref)...)
 		}
 		if node.Precondition != nil {
 			diagnostics = append(diagnostics, context.validatePredicateStage(node, node.Precondition)...)
@@ -93,7 +117,7 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 	return sortedDiagnostics(diagnostics)
 }
 
-func (c *argumentContext) validateNamedArguments(node *ProcedureNode, capability string, arguments *yaml.Node, ref Ref) []Diagnostic {
+func (c *argumentContext) validateNamedArguments(node *ProcedureNode, stage, capability string, arguments *yaml.Node, ref Ref) []Diagnostic {
 	binding, ok := c.bindings[capability]
 	if !ok {
 		// The Capability link pass already reported the unresolved use.
@@ -107,12 +131,14 @@ func (c *argumentContext) validateNamedArguments(node *ProcedureNode, capability
 	if problem != "" {
 		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "Callable Input Schema cannot be typed: "+problem)}
 	}
-	if typeName, _, ok := schemaNodeType(inputNode); !ok || typeName != "object" {
+	typeName, _, ok := schemaNodeType(inputNode)
+	if !ok || typeName != "object" {
 		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "Callable Input Schema root must be an object: "+capability)}
 	}
 
 	properties := child(inputNode, "properties")
 	required := requiredNames(inputNode)
+	consumer := stageKey{node: node.ID, kind: stage}
 	seen := map[string]bool{}
 	diagnostics := []Diagnostic{}
 	if arguments != nil && arguments.Kind == yaml.MappingNode {
@@ -133,7 +159,7 @@ func (c *argumentContext) validateNamedArguments(node *ProcedureNode, capability
 				continue
 			}
 			target := argumentTarget{schema: property, index: index, path: exportPath}
-			diagnostics = append(diagnostics, c.validateValue(node, entry[1], target)...)
+			diagnostics = append(diagnostics, c.validateValue(consumer, entry[1], target)...)
 		}
 	}
 	for _, name := range required {
@@ -146,6 +172,7 @@ func (c *argumentContext) validateNamedArguments(node *ProcedureNode, capability
 
 func (c *argumentContext) validatePredicateStage(node *ProcedureNode, stage *PredicateStage) []Diagnostic {
 	diagnostics := []Diagnostic{}
+	consumer := stageKey{node: node.ID, kind: stage.Kind}
 	for _, call := range stage.Predicates {
 		definition, ok := c.defs[call.Predicate]
 		if !ok {
@@ -163,8 +190,8 @@ func (c *argumentContext) validatePredicateStage(node *ProcedureNode, stage *Pre
 				diagnostics = append(diagnostics, argumentDiagnostic("PREDICATE_TYPE_MISMATCH", c.procedure.Path, argument, problem))
 				continue
 			}
-			for _, candidate := range c.validateValue(node, argument, target) {
-				if candidate.Code == "INPUT_TYPE_MISMATCH" || candidate.Code == "INPUT_NULLABILITY_MISMATCH" {
+			for _, candidate := range c.validateValue(consumer, argument, target) {
+				if candidate.Code == "INPUT_TYPE_MISMATCH" || candidate.Code == "INPUT_NULLABILITY_MISMATCH" || candidate.Code == "SOURCE_NOT_AVAILABLE" {
 					candidate.Code = "PREDICATE_TYPE_MISMATCH"
 				}
 				diagnostics = append(diagnostics, candidate)
@@ -198,6 +225,10 @@ func (c *argumentContext) predicateTarget(parameter Parameter) (argumentTarget, 
 	return argumentTarget{}, "Predicate parameter type is neither a Primitive Type nor a Schema reference: " + parameter.Type
 }
 
+// localSchemaRoot validates a Predicate parameter's PackageSchemaPath through
+// the same G.4 validator / closure gate as Contract.requestSchema. The returned
+// index only resolves files inside the validated closure, so a Predicate-local
+// Schema cannot reach an unvalidated package file.
 func (c *argumentContext) localSchemaRoot(packagePath string) (*yaml.Node, *snapshotSchemaIndex, string, string) {
 	if !strings.HasPrefix(packagePath, "schemas/") || !strings.HasSuffix(packagePath, ".schema.yaml") {
 		return nil, nil, "", "local Schema reference must be a schemas/*.schema.yaml Package path: " + packagePath
@@ -205,18 +236,35 @@ func (c *argumentContext) localSchemaRoot(packagePath string) (*yaml.Node, *snap
 	if strings.Contains(packagePath, "..") || strings.Contains(packagePath, "\\") || strings.Contains(packagePath, "//") {
 		return nil, nil, "", "local Schema reference must not escape the Package schemas/ subtree: " + packagePath
 	}
+	if entry, ok := c.local[packagePath]; ok {
+		if entry.problem != "" {
+			return nil, nil, "", entry.problem
+		}
+		return entry.root, entry.index, entry.path, ""
+	}
 	fullPath := "skills/" + c.skill.Name + "/" + packagePath
 	if _, ok := c.skill.Files[fullPath]; !ok {
-		return nil, nil, "", "local Schema file is absent from the Skill Package: " + packagePath
+		c.local[packagePath] = &localSchemaEntry{problem: "local Schema file is absent from the Skill Package: " + packagePath}
+		return nil, nil, "", c.local[packagePath].problem
 	}
-	if c.local == nil {
-		c.local = newSnapshotSchemaIndex(Snapshot{Files: c.skill.Files}, nil, nil)
-	}
-	root, problem := c.local.exportedRoot(fullPath, "")
-	if problem != "" {
+	closure, diagnostics := ValidateLocalRequestSchema(c.skill.Name, packagePath, c.skill.Files)
+	if len(diagnostics) != 0 {
+		problem := "local Predicate Schema failed G.4 validation: " + diagnostics[0].Message
+		c.local[packagePath] = &localSchemaEntry{problem: problem}
 		return nil, nil, "", problem
 	}
-	return root, c.local, fullPath, ""
+	allowed := map[string]bool{closure.Root.Path: true}
+	for _, resource := range closure.Resources {
+		allowed[resource.Path] = true
+	}
+	index := newSnapshotSchemaIndex(Snapshot{Files: c.skill.Files}, nil, allowed)
+	root, problem := index.exportedRoot(closure.Root.Path, "")
+	if problem != "" {
+		c.local[packagePath] = &localSchemaEntry{problem: problem}
+		return nil, nil, "", problem
+	}
+	c.local[packagePath] = &localSchemaEntry{root: root, index: index, path: closure.Root.Path}
+	return root, index, closure.Root.Path, ""
 }
 
 func splitQualifiedSchemaID(value string) (string, string, bool) {
@@ -227,7 +275,7 @@ func splitQualifiedSchemaID(value string) (string, string, bool) {
 	return alias, schemaID, true
 }
 
-func (c *argumentContext) validateValue(node *ProcedureNode, value *yaml.Node, target argumentTarget) []Diagnostic {
+func (c *argumentContext) validateValue(consumer stageKey, value *yaml.Node, target argumentTarget) []Diagnostic {
 	if value == nil {
 		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, nil, "argument value is missing")}
 	}
@@ -236,18 +284,30 @@ func (c *argumentContext) validateValue(node *ProcedureNode, value *yaml.Node, t
 		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "argument value must be a scalar literal or SourcePath, not an inline object/array")}
 	}
 	if value.Tag == "!!null" {
-		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "null argument literals are not allowed; bind an explicit SourcePath or a non-null literal")}
+		// CA-SL forbids implicit null. An explicit author null is accepted only
+		// when the target Schema is nullable; otherwise it is a type error.
+		_, targetNullable, ok := c.targetType(target)
+		if !ok {
+			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "target argument Schema cannot be typed for an explicit null")}
+		}
+		if !targetNullable {
+			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "explicit null is only allowed for a nullable argument target")}
+		}
+		return nil
 	}
 	if isSourcePathValue(value) {
-		source, sourcePath, code, problem := c.resolveSourcePath(value.Value, node)
+		source, code, problem := c.resolveSourcePath(value.Value, consumer)
 		if problem != "" {
 			return []Diagnostic{argumentDiagnostic(code, c.procedure.Path, value, problem)}
+		}
+		if !source.present {
+			return []Diagnostic{argumentDiagnostic("SOURCE_NOT_AVAILABLE", c.procedure.Path, value, "SourcePath is not guaranteed to be present on every path: "+value.Value)}
 		}
 		targetType, targetNullable, ok := c.targetType(target)
 		if !ok {
 			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "target argument Schema cannot be typed")}
 		}
-		sourceType, sourceNullable, ok := c.sourceType(target.index, source, sourcePath)
+		sourceType, sourceNullable, ok := c.sourceType(source)
 		if !ok {
 			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "SourcePath Schema cannot be typed: "+value.Value)}
 		}
@@ -285,81 +345,80 @@ func (c *argumentContext) targetType(target argumentTarget) (string, bool, bool)
 	if target.schema == nil {
 		return "", false, false
 	}
-	return c.schemaType(target.index, target.schema, target.path)
-}
-
-func (c *argumentContext) sourceType(index *snapshotSchemaIndex, source *yaml.Node, sourcePath string) (string, bool, bool) {
-	if source == nil {
-		return "", false, false
-	}
-	return c.schemaType(index, source, sourcePath)
-}
-
-func (c *argumentContext) schemaType(index *snapshotSchemaIndex, node *yaml.Node, path string) (string, bool, bool) {
-	node, _, problem := derefSchemaNode(index, node, path, path)
+	node, _, problem := derefSchemaNode(target.index, target.schema, target.path, target.path)
 	if problem != "" {
 		return "", false, false
 	}
 	return schemaNodeType(node)
 }
 
-// resolveSourcePath resolves one SourcePath root and walks its field chain. It
-// returns the selected Schema node plus the snapshot path it lives in, so the
-// caller can dereference relative $refs on the selected node.
-func (c *argumentContext) resolveSourcePath(path string, node *ProcedureNode) (*yaml.Node, string, string, string) {
+// sourceType types an already-resolved SourcePath node. The node was
+// dereferenced with the source snapshot index, so this must not consult the
+// target argument's index.
+func (c *argumentContext) sourceType(source resolvedPath) (string, bool, bool) {
+	node, _, problem := derefSchemaNode(source.index, source.node, source.path, source.path)
+	if problem != "" {
+		return "", false, false
+	}
+	return schemaNodeType(node)
+}
+
+// resolveSourcePath resolves one SourcePath root and walks its field chain.
+func (c *argumentContext) resolveSourcePath(path string, consumer stageKey) (resolvedPath, string, string) {
 	if name, rest, ok := splitContextSource(path); ok {
 		binding, ok := c.contexts[name]
 		if !ok {
-			return nil, "", "SOURCE_PATH_INVALID", "SourcePath references an undeclared Context: " + path
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath references an undeclared Context: " + path
 		}
 		root, index, rootPath, problem := c.contextRoot(binding)
 		if problem != "" {
-			return nil, "", "SOURCE_PATH_INVALID", problem
+			return resolvedPath{}, "SOURCE_PATH_INVALID", problem
 		}
-		selected, selectedPath, problem := walkSchemaPath(index, root, rootPath, strings.Split(rest, "."))
-		if problem != "" {
-			return nil, "", "SOURCE_PATH_INVALID", problem
+		selected, walkProblem := walkSchemaPath(index, root, rootPath, strings.Split(rest, "."))
+		if walkProblem != "" {
+			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
 		}
-		return selected, selectedPath, "", ""
+		return selected, "", ""
 	}
 	if strings.HasPrefix(path, "inputs.") {
 		rest := strings.TrimPrefix(path, "inputs.")
 		name, extra, _ := strings.Cut(rest, ".")
 		input, ok := c.inputs[name]
 		if !ok {
-			return nil, "", "SOURCE_PATH_INVALID", "SourcePath references an undeclared Procedure input: " + name
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath references an undeclared Procedure input: " + name
 		}
 		contextName, contextRest, ok := splitContextSource(input.Source)
 		if !ok {
-			return nil, "", "SOURCE_PATH_INVALID", "Procedure input does not bind an explicit Context field: " + name
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "Procedure input does not bind an explicit Context field: " + name
 		}
 		binding, ok := c.contexts[contextName]
 		if !ok {
-			return nil, "", "SOURCE_PATH_INVALID", "Procedure input references an undeclared Context: " + contextName
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "Procedure input references an undeclared Context: " + contextName
 		}
 		root, index, rootPath, problem := c.contextRoot(binding)
 		if problem != "" {
-			return nil, "", "SOURCE_PATH_INVALID", problem
+			return resolvedPath{}, "SOURCE_PATH_INVALID", problem
 		}
 		segments := strings.Split(contextRest, ".")
 		if extra != "" {
 			segments = append(segments, strings.Split(extra, ".")...)
 		}
-		selected, selectedPath, problem := walkSchemaPath(index, root, rootPath, segments)
-		if problem != "" {
-			return nil, "", "SOURCE_PATH_INVALID", problem
+		selected, walkProblem := walkSchemaPath(index, root, rootPath, segments)
+		if walkProblem != "" {
+			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
 		}
-		return selected, selectedPath, "", ""
+		return selected, "", ""
 	}
 	segments := strings.Split(path, ".")
 	if len(segments) >= 3 && (segments[1] == "operation" || segments[1] == "observation") && segments[2] == "output" {
 		producerID, producerStage := segments[0], segments[1]
-		if problem := c.producerAvailable(producerID, producerStage, node); problem != "" {
-			return nil, "", "SOURCE_NOT_AVAILABLE", problem
+		producer := stageKey{node: producerID, kind: producerStage}
+		if problem := c.flow.producedBefore(producer, consumer); problem != "" {
+			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", problem
 		}
 		producerNode := c.procedure.ByID[producerID]
 		if producerNode == nil {
-			return nil, "", "SOURCE_PATH_INVALID", "SourcePath references an unknown Producer node: " + producerID
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath references an unknown Producer node: " + producerID
 		}
 		capability := ""
 		if producerStage == "operation" && producerNode.Operation != nil {
@@ -368,78 +427,23 @@ func (c *argumentContext) resolveSourcePath(path string, node *ProcedureNode) (*
 			capability = producerNode.Observation.Capability
 		}
 		if capability == "" {
-			return nil, "", "SOURCE_NOT_AVAILABLE", "Producer stage has no linked Capability output: " + producerID + "." + producerStage
+			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", "Producer stage has no linked Capability output: " + producerID + "." + producerStage
 		}
 		binding, ok := c.bindings[capability]
 		if !ok {
-			return nil, "", "SOURCE_NOT_AVAILABLE", "Producer Capability is not linked: " + capability
+			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", "Producer Capability is not linked: " + capability
 		}
 		root, index, rootPath, problem := c.exportRoot(binding.DependencyID, binding.OutputSchemaRef)
 		if problem != "" {
-			return nil, "", "SOURCE_NOT_AVAILABLE", "Producer Output Schema is not resolvable: " + problem
+			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", "Producer Output Schema is not resolvable: " + problem
 		}
-		selected, selectedPath, problem := walkSchemaPath(index, root, rootPath, segments[3:])
-		if problem != "" {
-			return nil, "", "SOURCE_PATH_INVALID", problem
+		selected, walkProblem := walkSchemaPath(index, root, rootPath, segments[3:])
+		if walkProblem != "" {
+			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
 		}
-		return selected, selectedPath, "", ""
+		return selected, "", ""
 	}
-	return nil, "", "SOURCE_PATH_INVALID", "SourcePath root is not context, inputs or a declared Node Producer: " + path
-}
-
-// producerAvailable enforces "already produced on the current reachable path":
-// the same Node may produce an output only in an earlier stage, and another
-// Node must dominate the consumer.
-func (c *argumentContext) producerAvailable(producerID, producerStage string, consumer *ProcedureNode) string {
-	if consumer == nil {
-		return "consumer node is unknown"
-	}
-	if producerID == consumer.ID {
-		if producerStageOrder(producerStage) >= consumerStageOrder(consumer.stageKind()) {
-			return "Producer stage has not completed before this consumer stage: " + producerID + "." + producerStage
-		}
-		return ""
-	}
-	dominators, ok := c.dominators[consumer.ID]
-	if !ok {
-		return "consumer node is not reachable from Procedure.start: " + consumer.ID
-	}
-	if !dominators[producerID] {
-		return "Producer does not dominate the consumer on every path: " + producerID
-	}
-	return ""
-}
-
-func (n *ProcedureNode) stageKind() string {
-	switch {
-	case n.Precondition != nil:
-		return "precondition"
-	case n.Operation != nil:
-		return "operation"
-	case n.Observation != nil:
-		return "observation"
-	case n.Postcondition != nil:
-		return "postcondition"
-	}
-	return ""
-}
-
-func producerStageOrder(stage string) int {
-	switch stage {
-	case "precondition":
-		return 1
-	case "operation":
-		return 2
-	case "observation":
-		return 3
-	case "postcondition":
-		return 4
-	}
-	return 0
-}
-
-func consumerStageOrder(stage string) int {
-	return producerStageOrder(stage)
+	return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath root is not context, inputs or a declared Node Producer: " + path
 }
 
 func (c *argumentContext) contextRoot(binding ContextBinding) (*yaml.Node, *snapshotSchemaIndex, string, string) {
@@ -483,111 +487,43 @@ func (c *argumentContext) snapshotIndex(candidate resolvedSnapshot) *snapshotSch
 	return index
 }
 
-func (c *argumentContext) computeDominators() map[string]map[string]bool {
-	predecessors := map[string][]string{}
-	reachable := map[string]bool{}
-	if c.procedure == nil || c.procedure.Start == "" {
-		return map[string]map[string]bool{}
-	}
-	stack := []string{c.procedure.Start}
-	for len(stack) > 0 {
-		current := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if reachable[current] {
-			continue
-		}
-		reachable[current] = true
-		node := c.procedure.ByID[current]
-		if node == nil {
-			continue
-		}
-		for _, route := range nodeRoutes(node) {
-			if _, ok := c.procedure.ByID[route.Target]; !ok {
-				continue
-			}
-			predecessors[route.Target] = append(predecessors[route.Target], current)
-			stack = append(stack, route.Target)
-		}
-	}
-	dominators := map[string]map[string]bool{}
-	for id := range reachable {
-		dominators[id] = map[string]bool{}
-		for other := range reachable {
-			dominators[id][other] = true
-		}
-	}
-	dominators[c.procedure.Start] = map[string]bool{c.procedure.Start: true}
-	changed := true
-	for changed {
-		changed = false
-		ids := make([]string, 0, len(reachable))
-		for id := range reachable {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
-			if id == c.procedure.Start {
-				continue
-			}
-			intersection := map[string]bool{}
-			first := true
-			for _, predecessor := range predecessors[id] {
-				if !reachable[predecessor] {
-					continue
-				}
-				if first {
-					for member := range dominators[predecessor] {
-						intersection[member] = true
-					}
-					first = false
-					continue
-				}
-				for member := range intersection {
-					if !dominators[predecessor][member] {
-						delete(intersection, member)
-					}
-				}
-			}
-			intersection[id] = true
-			if !sameStringSet(intersection, dominators[id]) {
-				dominators[id] = intersection
-				changed = true
-			}
-		}
-	}
-	return dominators
-}
-
-func sameStringSet(left, right map[string]bool) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for key := range left {
-		if !right[key] {
-			return false
-		}
-	}
-	return true
-}
-
-func walkSchemaPath(index *snapshotSchemaIndex, root *yaml.Node, rootPath string, segments []string) (*yaml.Node, string, string) {
+// walkSchemaPath walks one dotted field chain and reports whether the selected
+// node is guaranteed present. The root node is present by construction; every
+// further field is present only when its parent is present and the field is in
+// the parent's required set.
+func walkSchemaPath(index *snapshotSchemaIndex, root *yaml.Node, rootPath string, segments []string) (resolvedPath, string) {
 	node, path := root, rootPath
+	present := true
 	for _, segment := range segments {
 		if segment == "" || !celIdentifier.MatchString(segment) {
-			return nil, path, "SourcePath segment is not a CEL field identifier: " + segment
+			return resolvedPath{}, "SourcePath segment is not a CEL field identifier: " + segment
 		}
-		resolved, resolvedPath, problem := derefSchemaNode(index, node, path, path)
+		resolvedNode, resolvedNodePath, problem := derefSchemaNode(index, node, path, path)
 		if problem != "" {
-			return nil, path, problem
+			return resolvedPath{}, problem
 		}
-		properties := child(resolved, "properties")
+		properties := child(resolvedNode, "properties")
 		next := child(properties, segment)
 		if next == nil {
-			return nil, path, "SourcePath does not exist in the source Schema: " + segment
+			return resolvedPath{}, "SourcePath does not exist in the source Schema: " + segment
 		}
-		node, path = next, resolvedPath
+		present = present && containsName(requiredNames(resolvedNode), segment)
+		node, path = next, resolvedNodePath
 	}
-	return node, path, ""
+	selected, selectedPath, problem := derefSchemaNode(index, node, path, path)
+	if problem != "" {
+		return resolvedPath{}, problem
+	}
+	return resolvedPath{node: selected, path: selectedPath, index: index, present: present}, ""
+}
+
+func containsName(names []string, target string) bool {
+	for _, name := range names {
+		if name == target {
+			return true
+		}
+	}
+	return false
 }
 
 func derefSchemaNode(index *snapshotSchemaIndex, node *yaml.Node, path, fallbackPath string) (*yaml.Node, string, string) {
@@ -607,22 +543,28 @@ func derefSchemaNode(index *snapshotSchemaIndex, node *yaml.Node, path, fallback
 	return index.deref(node, path)
 }
 
+// schemaNodeType returns the Schema primitive type and nullability. G.4 marks
+// nullability with [T, "null"]; OAS 3.0 marks it with `nullable: true`.
 func schemaNodeType(node *yaml.Node) (string, bool, bool) {
 	node = unalias(node)
 	if node == nil {
 		return "", false, false
 	}
+	nullable := false
+	if flag := child(node, "nullable"); flag != nil && flag.Kind == yaml.ScalarNode && flag.Tag == "!!bool" && flag.Value == "true" {
+		nullable = true
+	}
 	if names, ok := g4TypeNames(child(node, "type")); ok {
 		if len(names) == 2 {
 			return names[0], true, true
 		}
-		return names[0], false, true
+		return names[0], nullable, true
 	}
 	if child(node, "properties") != nil || child(node, "additionalProperties") != nil {
-		return "object", false, true
+		return "object", nullable, true
 	}
 	if items := child(node, "items"); items != nil {
-		return "array", false, true
+		return "array", nullable, true
 	}
 	return "", false, false
 }

@@ -452,8 +452,72 @@ func ParsePredicates(path string, data []byte) (*PredicateSet, []Diagnostic) {
 			}
 		}
 	}
+	diagnostics = append(diagnostics, validatePredicateEvidence(set, path)...)
 	sortDiagnostics(diagnostics)
 	return set, diagnostics
+}
+
+// validatePredicateEvidence enforces the CA-SL 1.6.0 §8.1 / published
+// predicates.schema.json Evidence shape: one closed `evidence` object with a
+// `requires` map, each value a non-empty list of non-empty guarantee strings,
+// and every `requires` key naming a declared Predicate parameter. Guarantee
+// ownership/linkage against dependency exports is a separate pass.
+func validatePredicateEvidence(set *PredicateSet, path string) []Diagnostic {
+	diagnostics := []Diagnostic{}
+	if set == nil {
+		return diagnostics
+	}
+	for _, definition := range set.Definitions {
+		if definition.Evidence == nil {
+			continue
+		}
+		parameters := map[string]bool{}
+		for _, parameter := range definition.Params {
+			parameters[parameter.Name] = true
+		}
+		seenRequires := false
+		for _, entry := range mappingEntries(definition.Evidence) {
+			key, ok := scalarString(entry[0])
+			if !ok || key != "requires" {
+				diagnostics = append(diagnostics, diag("UNKNOWN_FIELD", path, entry[0], "Unsupported evidence field: "+key))
+				continue
+			}
+			seenRequires = true
+			requires := entry[1]
+			if requires == nil || requires.Kind != yaml.MappingNode {
+				diagnostics = append(diagnostics, diag("PREDICATE_EVIDENCE_REQUIRED", path, requires, "evidence.requires must be a mapping"))
+				continue
+			}
+			for _, requirement := range mappingEntries(requires) {
+				name, ok := scalarString(requirement[0])
+				if !ok || name == "" {
+					diagnostics = append(diagnostics, diag("EVIDENCE_GUARANTEE_LINK_INVALID", path, requirement[0], "evidence.requires key must be a Predicate parameter name"))
+					continue
+				}
+				if !parameters[name] {
+					diagnostics = append(diagnostics, diag("EVIDENCE_GUARANTEE_LINK_INVALID", path, requirement[0],
+						"evidence.requires references an undeclared Predicate parameter: "+name))
+				}
+				values := requirement[1]
+				if values == nil || values.Kind != yaml.SequenceNode || len(values.Content) == 0 {
+					diagnostics = append(diagnostics, diag("PREDICATE_EVIDENCE_UNSATISFIABLE", path, requirement[1],
+						"evidence.requires."+name+" must be a non-empty guarantee list"))
+					continue
+				}
+				for _, item := range values.Content {
+					guarantee, ok := scalarString(item)
+					if !ok || guarantee == "" {
+						diagnostics = append(diagnostics, diag("PREDICATE_EVIDENCE_UNSATISFIABLE", path, item,
+							"evidence guarantee reference must be a non-empty string"))
+					}
+				}
+			}
+		}
+		if !seenRequires {
+			diagnostics = append(diagnostics, diag("PREDICATE_EVIDENCE_REQUIRED", path, definition.Evidence, "evidence requires a `requires` mapping"))
+		}
+	}
+	return diagnostics
 }
 
 func parsePredicateDefinition(path, id string, node *yaml.Node) (*PredicateDef, []Diagnostic) {

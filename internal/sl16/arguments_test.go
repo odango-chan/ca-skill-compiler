@@ -17,7 +17,8 @@ const argumentInputSchema = `{
   "properties": {
     "supi": {"type": "string"},
     "count": {"type": "integer"},
-    "flag": {"type": "boolean"}
+    "flag": {"type": "boolean"},
+    "note": {"type": ["string", "null"]}
   },
   "required": ["supi"]
 }`
@@ -26,7 +27,8 @@ const argumentOutputSchema = `{
   "$id": "urn:example:out",
   "type": "object",
   "additionalProperties": false,
-  "properties": {"value": {"type": "string"}}
+  "properties": {"value": {"type": "string"}},
+  "required": ["value"]
 }`
 
 func argumentManifest(t *testing.T, packageID string, exports []api2.Export, files ...string) []byte {
@@ -183,13 +185,15 @@ func TestProcedureSourcePathTypeAndAvailability(t *testing.T) {
     "supi": {"type": "string"},
     "pduSessionId": {"type": "integer"},
     "ue": {"$ref": "ue.schema.json"}
-  }
+  },
+  "required": ["supi", "pduSessionId", "ue"]
 }`
 	ueSchema := `{
   "$id": "urn:connectionagent:ca:context:ue:v1",
   "type": "object",
   "additionalProperties": false,
-  "properties": {"supi": {"type": "string"}}
+  "properties": {"supi": {"type": "string"}},
+  "required": ["supi"]
 }`
 	contract := `dependencies:
   mas: urn:example:mas
@@ -432,7 +436,7 @@ nodes:
 contexts:
   subject: host-context::urn:connectionagent:ca:context:subject:v1
 `
-	localSchema := `{"$id":"urn:demo:subject","type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"}}}`
+	localSchema := `{"$id":"urn:demo:subject","type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"}},"required":["supi"]}`
 	newFiles := func(withSchema bool) map[string][]byte {
 		extra := map[string]string{
 			"skills/demo/assurance/procedure.yaml":  procedure,
@@ -452,7 +456,7 @@ contexts:
 		return result.Skills[0]
 	}
 
-	contextSchema := `{"$id":"urn:connectionagent:ca:context:subject:v1","type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"},"ue":{"type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"}}}}}`
+	contextSchema := `{"$id":"urn:connectionagent:ca:context:subject:v1","type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"},"ue":{"type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"}},"required":["supi"]}},"required":["ue"]}`
 	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0", map[string]string{"subject.schema.json": contextSchema}, hostContextExports())
 
 	if _, _, _, diagnostics := LinkCapabilities(checked(newFiles(false), t), []Snapshot{snapshot}); !codes(diagnostics)["PREDICATE_TYPE_MISMATCH"] {

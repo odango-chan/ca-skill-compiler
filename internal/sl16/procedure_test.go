@@ -88,7 +88,7 @@ func TestParsePredicatesStructural(t *testing.T) {
       - requestType: string
     evidence:
       requires:
-        subject:
+        requestType:
           - urn:ctx:subject
     evaluator:
       type: cel
