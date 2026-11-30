@@ -72,6 +72,33 @@ func requireObjectArray(raw json.RawMessage, name string) error {
 	return nil
 }
 
+func requirePresentArray(object map[string]json.RawMessage, name string, objectElements bool) error {
+	raw, ok := object[name]
+	if !ok {
+		return fmt.Errorf("%s is required", name)
+	}
+	if objectElements {
+		return requireObjectArray(raw, name)
+	}
+	var elements []any
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		return fmt.Errorf("%s must be an array: %w", name, err)
+	}
+	if elements == nil {
+		return fmt.Errorf("%s must be an array, not null", name)
+	}
+	return nil
+}
+
+func requirePresent(object map[string]json.RawMessage, names ...string) error {
+	for _, name := range names {
+		if _, ok := object[name]; !ok {
+			return fmt.Errorf("%s is required", name)
+		}
+	}
+	return nil
+}
+
 // DecodeBuildRequestJSON decodes the /2 BuildRequest transport shape.
 func DecodeBuildRequestJSON(data []byte) (BuildRequest, error) {
 	var req BuildRequest
@@ -80,14 +107,20 @@ func DecodeBuildRequestJSON(data []byte) (BuildRequest, error) {
 	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
+	if err := requirePresent(object, "apiVersion", "languageTarget", "files", "resolvedDependencies"); err != nil {
+		return BuildRequest{}, err
+	}
 	if err := rejectNull(object, "files", "resolvedDependencies", "targets"); err != nil {
 		return BuildRequest{}, err
 	}
 	for _, name := range []string{"files", "resolvedDependencies"} {
-		if raw, ok := object[name]; ok {
-			if err := requireObjectArray(raw, name); err != nil {
-				return BuildRequest{}, err
-			}
+		if err := requirePresentArray(object, name, true); err != nil {
+			return BuildRequest{}, err
+		}
+	}
+	if _, ok := object["targets"]; ok {
+		if err := requirePresentArray(object, "targets", false); err != nil {
+			return BuildRequest{}, err
 		}
 	}
 	return req, nil
@@ -101,8 +134,16 @@ func DecodeBuildResultJSON(data []byte) (BuildResult, error) {
 	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
+	if err := requirePresent(object, "apiVersion", "success", "diagnostics", "dependencyClosure", "outputFiles"); err != nil {
+		return BuildResult{}, err
+	}
 	if err := rejectNull(object, "diagnostics", "dependencyClosure", "outputFiles"); err != nil {
 		return BuildResult{}, err
+	}
+	for _, name := range []string{"diagnostics", "dependencyClosure", "outputFiles"} {
+		if err := requirePresentArray(object, name, true); err != nil {
+			return BuildResult{}, err
+		}
 	}
 	return result, nil
 }
@@ -115,8 +156,16 @@ func DecodeDependencyInspectionJSON(data []byte) (DependencyInspection, error) {
 	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
+	if err := requirePresent(object, "apiVersion", "diagnostics", "dependencies", "capabilities", "callables", "schemas"); err != nil {
+		return DependencyInspection{}, err
+	}
 	if err := rejectNull(object, "diagnostics", "dependencies", "capabilities", "callables", "schemas"); err != nil {
 		return DependencyInspection{}, err
+	}
+	for _, name := range []string{"diagnostics", "dependencies", "capabilities", "callables", "schemas"} {
+		if err := requirePresentArray(object, name, true); err != nil {
+			return DependencyInspection{}, err
+		}
 	}
 	return inspection, nil
 }
@@ -129,8 +178,16 @@ func DecodeArtifactManifestJSON(data []byte) (ArtifactManifest, error) {
 	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
+	if err := requirePresent(object, "apiVersion", "languageTarget", "validationScope", "generator", "dependencyClosure", "skills", "outputFiles"); err != nil {
+		return ArtifactManifest{}, err
+	}
 	if err := rejectNull(object, "validationScope", "generator", "dependencyClosure", "skills", "outputFiles"); err != nil {
 		return ArtifactManifest{}, err
+	}
+	for _, name := range []string{"dependencyClosure", "skills", "outputFiles"} {
+		if err := requirePresentArray(object, name, true); err != nil {
+			return ArtifactManifest{}, err
+		}
 	}
 	return manifest, nil
 }
@@ -143,8 +200,16 @@ func DecodeInterfacePackageJSON(data []byte) (InterfacePackage, error) {
 	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
+	if err := requirePresent(object, "apiVersion", "packageId", "version", "languageTarget", "publisher", "dependencies", "exports", "files"); err != nil {
+		return InterfacePackage{}, err
+	}
 	if err := rejectNull(object, "publisher", "dependencies", "exports", "files"); err != nil {
 		return InterfacePackage{}, err
+	}
+	for _, name := range []string{"dependencies", "exports", "files"} {
+		if err := requirePresentArray(object, name, true); err != nil {
+			return InterfacePackage{}, err
+		}
 	}
 	return pkg, nil
 }
@@ -301,8 +366,13 @@ func ValidateBuildResult(result BuildResult) []Diagnostic {
 			diagnostics = append(diagnostics, invalid("DIAGNOSTIC_INVALID", diagnostic.Path, "diagnostic severity is invalid"))
 		}
 	}
-	if !result.Success && len(result.OutputFiles) != 0 {
-		diagnostics = append(diagnostics, invalid("PARTIAL_OUTPUT_ON_FAILURE", "", "a failed BuildResult must carry no output file"))
+	if !result.Success {
+		if len(result.OutputFiles) != 0 {
+			diagnostics = append(diagnostics, invalid("PARTIAL_OUTPUT_ON_FAILURE", "", "a failed BuildResult must carry no output file"))
+		}
+		if len(result.DependencyClosure) != 0 {
+			diagnostics = append(diagnostics, invalid("PARTIAL_OUTPUT_ON_FAILURE", "", "a failed BuildResult must carry no dependency closure"))
+		}
 	}
 	seen := map[string]bool{}
 	for _, file := range result.OutputFiles {
@@ -323,6 +393,12 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 	diagnostics := []Diagnostic{}
 	if pkg.APIVersion != InterfacePackageAPIVersion {
 		diagnostics = append(diagnostics, invalid("API_VERSION_MISMATCH", "", "apiVersion must be "+InterfacePackageAPIVersion))
+	}
+	if len(pkg.Files) == 0 {
+		diagnostics = append(diagnostics, invalid("REQUIRED_FIELD_MISSING", "", "files must contain at least one file"))
+	}
+	if len(pkg.Exports) == 0 {
+		diagnostics = append(diagnostics, invalid("EXPORT_INVALID", "", "exports must contain at least one export"))
 	}
 	if !isURI(pkg.PackageID) {
 		diagnostics = append(diagnostics, invalid("PACKAGE_IDENTITY_INVALID", "", "packageId must be a stable URI"))
@@ -361,6 +437,7 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 	callables := map[string]Export{}
 	schemas := map[string]Export{}
 	exportIDs := map[string]bool{}
+	schemaCount, evidenceCount, capabilityCount, callableCount := 0, 0, 0, 0
 	for _, export := range pkg.Exports {
 		if export.ID == "" || export.Owner == "" {
 			diagnostics = append(diagnostics, invalid("EXPORT_INVALID", "", "export id and owner are required"))
@@ -373,6 +450,7 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 		exportIDs[key] = true
 		switch export.Kind {
 		case "capability":
+			capabilityCount++
 			if len(export.Callables) != 1 {
 				diagnostics = append(diagnostics, invalid("CAPABILITY_CALLABLE_CARDINALITY_INVALID", export.ID, "a Capability export must have exactly one Callable membership"))
 			}
@@ -380,6 +458,7 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "capability export carries fields of another kind"))
 			}
 		case "callable":
+			callableCount++
 			callables[export.ID] = export
 			if export.CallableKind != "operation" && export.CallableKind != "observation" {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "callable kind is invalid"))
@@ -397,6 +476,7 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "callable export carries fields of another kind"))
 			}
 		case "schema":
+			schemaCount++
 			schemas[export.ID] = export
 			if export.Dialect != "g4" && export.Dialect != "openapi-3.0" {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema dialect is invalid"))
@@ -404,13 +484,14 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 			if export.Path == "" || !files[export.Path] {
 				diagnostics = append(diagnostics, invalid("EXPORT_SCHEMA_FILE_MISSING", export.ID, "schema export path is not declared in files"))
 			}
-			if export.Pointer != "" && !strings.HasPrefix(export.Pointer, "#/") {
+			if export.Pointer != "" && export.Pointer != "#" && !strings.HasPrefix(export.Pointer, "#/") {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema pointer must be a JSON Pointer fragment"))
 			}
 			if len(export.Callables) != 0 || export.CallableKind != "" || export.Effect != "" {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema export carries fields of another kind"))
 			}
 		case "evidenceGuarantee":
+			evidenceCount++
 			if export.Path == "" || !files[export.Path] {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "evidence guarantee path is not declared in files"))
 			}
@@ -451,7 +532,36 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 			}
 		}
 	}
+	// A package without Capability and Callable exports is Schema-only only when
+	// it exports at least one Schema and nothing else. An empty package or an
+	// evidence-only/mixed package must not be misreported as schema-only.
+	if capabilityCount == 0 && callableCount == 0 {
+		if schemaCount == 0 {
+			diagnostics = append(diagnostics, invalid("EXPORT_INVALID", "", "Schema-only Interface Package must export at least one Schema"))
+		}
+		if evidenceCount > 0 {
+			diagnostics = append(diagnostics, invalid("EXPORT_INVALID", "", "Schema-only Interface Package must not export evidenceGuarantee"))
+		}
+	}
 	return diagnostics
+}
+
+func findCallableExport(exports []CallableExportRef, id string) (CallableExportRef, bool) {
+	for _, export := range exports {
+		if export.ID == id {
+			return export, true
+		}
+	}
+	return CallableExportRef{}, false
+}
+
+func hasSchemaExport(exports []SchemaExportRef, id string) bool {
+	for _, export := range exports {
+		if export.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateArtifactManifest enforces the /2 manifest closure.
@@ -475,15 +585,15 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 	if len(manifest.Skills) == 0 {
 		diagnostics = append(diagnostics, invalid("SKILL_MISSING", "", "manifest must describe at least one Skill"))
 	}
-	dependencies := map[string]bool{}
+	closureByID := map[string]Dependency{}
 	for _, dependency := range manifest.DependencyClosure {
 		if dependency.DependencyID == "" || !isURI(dependency.StablePackageID) || dependency.Version == "" {
 			diagnostics = append(diagnostics, invalid("DEPENDENCY_IDENTITY_INVALID", dependency.DependencyID, "dependency closure identity is incomplete"))
 		}
-		if dependencies[dependency.DependencyID] {
+		if _, exists := closureByID[dependency.DependencyID]; exists {
 			diagnostics = append(diagnostics, invalid("DEPENDENCY_DUPLICATE", dependency.DependencyID, "duplicate dependency closure entry"))
 		}
-		dependencies[dependency.DependencyID] = true
+		closureByID[dependency.DependencyID] = dependency
 	}
 	outputs := map[string]bool{}
 	for _, file := range manifest.OutputFiles {
@@ -552,6 +662,61 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			}
 			if binding.InputSchemaRef == "" || binding.OutputSchemaRef == "" {
 				diagnostics = append(diagnostics, invalid("CAPABILITY_SCHEMA_MISMATCH", binding.CapabilityID, "binding Schema references are required"))
+			}
+			dependency, ok := closureByID[binding.DependencyID]
+			if !ok {
+				diagnostics = append(diagnostics, invalid("CAPABILITY_BINDING_MISSING", binding.CapabilityID, "binding dependency is absent from dependencyClosure"))
+				continue
+			}
+			if dependency.StablePackageID != binding.StablePackageID {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_ID_MISMATCH", binding.CapabilityID, "binding stable package id disagrees with dependencyClosure"))
+			}
+			callable, ok := findCallableExport(dependency.CallableExports, binding.CallableID)
+			if !ok {
+				diagnostics = append(diagnostics, invalid("CAPABILITY_BINDING_MISSING", binding.CallableID, "bound Callable is absent from dependencyClosure"))
+			} else {
+				if callable.Kind != binding.Kind {
+					diagnostics = append(diagnostics, invalid("CAPABILITY_PHASE_KIND_MISMATCH", binding.CallableID, "bound Callable kind disagrees with the binding"))
+				}
+				if callable.Owner != binding.Owner {
+					diagnostics = append(diagnostics, invalid("DEPENDENCY_OWNER_MISMATCH", binding.CallableID, "bound Callable owner disagrees with the binding"))
+				}
+			}
+			if !hasSchemaExport(dependency.SchemaExports, binding.InputSchemaRef) {
+				diagnostics = append(diagnostics, invalid("CAPABILITY_SCHEMA_MISMATCH", binding.InputSchemaRef, "binding input Schema is absent from dependencyClosure"))
+			}
+			if !hasSchemaExport(dependency.SchemaExports, binding.OutputSchemaRef) {
+				diagnostics = append(diagnostics, invalid("CAPABILITY_SCHEMA_MISMATCH", binding.OutputSchemaRef, "binding output Schema is absent from dependencyClosure"))
+			}
+		}
+		contextNames := map[string]bool{}
+		for _, binding := range skill.ContextBindings {
+			if binding.Name == "" || binding.DependencyID == "" || binding.SchemaID == "" || !isURI(binding.StablePackageID) {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", skill.Name, "context binding identity is incomplete"))
+			}
+			if contextNames[binding.Name] {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "duplicate Context binding"))
+			}
+			contextNames[binding.Name] = true
+			if binding.Dialect != "g4" && binding.Dialect != "openapi-3.0" {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dialect is invalid"))
+			}
+			if err := ValidatePath(binding.SchemaPath); err != nil {
+				diagnostics = append(diagnostics, invalid("PATH_INVALID", binding.SchemaPath, "context binding Schema path is invalid"))
+			}
+			if binding.Pointer != "" && binding.Pointer != "#" && !strings.HasPrefix(binding.Pointer, "#/") {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding pointer must be a JSON Pointer fragment"))
+			}
+			dependency, ok := closureByID[binding.DependencyID]
+			if !ok {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dependency is absent from dependencyClosure"))
+				continue
+			}
+			if dependency.StablePackageID != binding.StablePackageID {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_ID_MISMATCH", binding.Name, "context binding stable package id disagrees with dependencyClosure"))
+			}
+			if !hasSchemaExport(dependency.SchemaExports, binding.SchemaID) {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.SchemaID, "context binding Schema id is absent from dependencyClosure"))
 			}
 		}
 		if skill.RequestSchema != nil {

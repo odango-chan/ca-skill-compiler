@@ -1,4 +1,4 @@
-// CA-SL 1.6.0 /2 Chromium Worker parity harness.
+﻿// CA-SL 1.6.0 /2 Chromium Worker parity harness.
 //
 // It builds the api2 native CLI and the api2 WASM worker, runs the same
 // BuildRequest through a real headless Chromium Web Worker and through the
@@ -44,6 +44,44 @@ function buildRequest() {
   };
 }
 
+function inspectionRequest() {
+  // A valid Schema-only dependency makes DependencyInspection non-trivial, so
+  // Native/WASM parity covers the public /2 inspection projection too.
+  const manifest = {
+    apiVersion: 'connectionagent.io/interface-package/2',
+    packageId: 'urn:example:host',
+    version: '2.0.0',
+    languageTarget: 'connectionagent.io/v1.6.0',
+    publisher: { id: 'urn:example:publisher', kind: 'host-context' },
+    dependencies: [],
+    exports: [{
+      kind: 'schema', id: 'urn:example:context:subject:v1', owner: 'urn:example:owner',
+      dialect: 'g4', path: 'subject.schema.json',
+    }],
+    files: [{ path: 'subject.schema.json' }],
+  };
+  const files = [
+    { path: 'manifest.json', bytes: Buffer.from(JSON.stringify(manifest), 'utf8').toString('base64') },
+    { path: 'subject.schema.json', bytes: Buffer.from('{}', 'utf8').toString('base64') },
+  ];
+  const encoded = [{ path: 'skills/demo/SKILL.md', bytes: Buffer.from('---\nname: demo\ndescription: demo\n---\n', 'utf8').toString('base64') }];
+  return {
+    apiVersion: 'connectionagent.io/compiler-build-request/2',
+    languageTarget: 'connectionagent.io/v1.6.0',
+    files: encoded,
+    resolvedDependencies: [{
+      dependencyId: 'host-context',
+      kind: 'interface-package',
+      stablePackageId: 'urn:example:host',
+      version: '2.0.0',
+      publisher: { id: 'urn:example:publisher', kind: 'host-context' },
+      languageTarget: 'connectionagent.io/v1.6.0',
+      interfacePackagePath: 'manifest.json',
+      files,
+    }],
+  };
+}
+
 function prepareWorkspace() {
   rmSync(webRoot, { recursive: true, force: true });
   mkdirSync(webRoot, { recursive: true });
@@ -70,21 +108,22 @@ self.onmessage = async (event) => {
     const result = await WebAssembly.instantiateStreaming(fetch('skillc2.wasm'), go.importObject);
     go.run(result.instance);
     const deadline = Date.now() + 10000;
-    while (typeof self.skillc2Build !== 'function' && Date.now() < deadline) {
+    while ((typeof self.skillc2Build !== 'function' || typeof self.skillc2Inspect !== 'function') && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    if (typeof self.skillc2Build !== 'function') {
-      self.postMessage({ error: 'skillc2Build was not registered' });
+    const fn = event.data.command === 'inspect' ? self.skillc2Inspect : self.skillc2Build;
+    if (typeof fn !== 'function') {
+      self.postMessage({ error: event.data.command + ' was not registered' });
       return;
     }
-    self.postMessage({ raw: self.skillc2Build(JSON.stringify(event.data.request)) });
+    self.postMessage({ raw: fn(JSON.stringify(event.data.request)) });
   } catch (error) {
     self.postMessage({ error: String(error) });
   }
 };
 `;
 
-const pageSource = (requestJSON) => `<!doctype html>
+const pageSource = (requestJSON, command) => `<!doctype html>
 <html><body><script>
 const worker = new Worker('worker.js');
 worker.onmessage = (event) => {
@@ -93,7 +132,7 @@ worker.onmessage = (event) => {
   document.body.textContent = payload;
 };
 worker.onerror = (event) => { document.body.textContent = 'ERROR:' + event.message; };
-worker.postMessage({ request: ${JSON.stringify(requestJSON)} });
+worker.postMessage({ request: ${JSON.stringify(requestJSON)}, command: ${JSON.stringify(command)} });
 </script></body></html>`;
 
 function startServer() {
@@ -129,28 +168,15 @@ function readArtifact(root) {
   return files;
 }
 
-async function main() {
-  const request = buildRequest();
-  prepareWorkspace();
-  writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
-  writeFileSync(path.join(webRoot, 'index.html'), pageSource(request));
-  const requestPath = path.join(webRoot, 'request.json');
-  writeFileSync(requestPath, JSON.stringify(request));
-
-  const artifactDir = path.join(webRoot, 'native-artifact');
-  const native = spawnSync(path.join(webRoot, 'skillc2-native.exe'), ['build', '--request', requestPath, '--out', artifactDir], { encoding: 'utf8' });
-  if (native.status !== 0) fail(`native build failed: ${native.stdout}\n${native.stderr}`);
-  const nativeResult = JSON.parse(native.stdout.trim().split('\n').pop());
-  if (!nativeResult.success) fail('native build result was not successful');
-  const nativeFiles = readArtifact(artifactDir);
-
+async function runBrowser(request, command, label) {
+  writeFileSync(path.join(webRoot, 'index.html'), pageSource(request, command));
   const server = await startServer();
   const port = server.address().port;
   const debugPort = 9400 + Math.floor(Math.random() * 400);
   const chrome = spawn(chromePath, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
     `--remote-debugging-port=${debugPort}`,
-    `--user-data-dir=${path.join(webRoot, 'chrome-profile')}`,
+    `--user-data-dir=${path.join(webRoot, 'chrome-profile-' + label)}`,
     `http://127.0.0.1:${port}/`,
   ], { stdio: 'ignore' });
 
@@ -204,10 +230,31 @@ async function main() {
     chrome.kill();
     server.close();
   }
-  if (body.startsWith('ERROR:')) fail(`chromium worker error: ${body.slice(6)}`);
-  if (!body.startsWith('RESULT:')) fail(`chromium produced no result: ${body.slice(0, 200)}`);
-  const marker = [null, body.slice('RESULT:'.length)];
-  const wasmPayload = JSON.parse(Buffer.from(marker[1], 'base64').toString('utf8'));
+  if (body.startsWith('ERROR:')) fail(`chromium ${label} worker error: ${body.slice(6)}`);
+  if (!body.startsWith('RESULT:')) fail(`chromium ${label} produced no result: ${body.slice(0, 200)}`);
+  return {
+    payload: JSON.parse(Buffer.from(body.slice('RESULT:'.length), 'base64').toString('utf8')),
+    transportBytes: body.length,
+  };
+}
+
+async function main() {
+  const nativeExe = path.join(webRoot, 'skillc2-native.exe');
+  const request = buildRequest();
+  prepareWorkspace();
+  writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
+  const requestPath = path.join(webRoot, 'request.json');
+  writeFileSync(requestPath, JSON.stringify(request));
+
+  const artifactDir = path.join(webRoot, 'native-artifact');
+  const native = spawnSync(nativeExe, ['build', '--request', requestPath, '--out', artifactDir], { encoding: 'utf8' });
+  if (native.status !== 0) fail(`native build failed: ${native.stdout}\n${native.stderr}`);
+  const nativeResult = JSON.parse(native.stdout.trim().split('\n').pop());
+  if (!nativeResult.success) fail('native build result was not successful');
+  const nativeFiles = readArtifact(artifactDir);
+
+  const buildRun = await runBrowser(request, 'build', 'build');
+  const wasmPayload = buildRun.payload;
   const wasmResult = wasmPayload.result;
   if (!wasmPayload.files) {
     fail(`wasm build returned no artifact files: ${JSON.stringify(wasmPayload.result?.diagnostics || wasmPayload)}`);
@@ -228,11 +275,30 @@ async function main() {
     if (!wasmFiles[name]) fail(`wasm artifact missing ${name}`);
     if (!nativeFiles[name].equals(wasmFiles[name])) fail(`artifact bytes differ: ${name}`);
   }
+
+  const inspectRequest = inspectionRequest();
+  const inspectRequestPath = path.join(webRoot, 'inspect-request.json');
+  writeFileSync(inspectRequestPath, JSON.stringify(inspectRequest));
+  const nativeInspect = spawnSync(nativeExe, ['inspect', '--request', inspectRequestPath], { encoding: 'utf8' });
+  if (nativeInspect.status !== 0) fail(`native inspect failed: ${nativeInspect.stdout}\n${nativeInspect.stderr}`);
+  const nativeInspection = JSON.parse(nativeInspect.stdout.trim().split('\n').pop());
+  const inspectRun = await runBrowser(inspectRequest, 'inspect', 'inspect');
+  const wasmInspection = inspectRun.payload;
+  if (JSON.stringify(nativeInspection) !== JSON.stringify(wasmInspection)) {
+    fail('DependencyInspection differs between Native and Chromium Worker');
+  }
+  if (!wasmInspection.dependencies || wasmInspection.dependencies.length !== 1 ||
+      wasmInspection.dependencies[0].role !== 'schema-only' ||
+      wasmInspection.dependencies[0].schemaExports.length !== 1) {
+    fail(`unexpected inspection projection: ${JSON.stringify(wasmInspection)}`);
+  }
+
   console.log(JSON.stringify({
     status: 'PASS', typeUrl: wasmResult.apiVersion,
     files: [...allPaths].sort(), outputFiles: wasmPaths.length,
-    transportBytes: body.length,
+    transportBytes: buildRun.transportBytes,
+    inspectDependencies: wasmInspection.dependencies.length,
+    inspectTransportBytes: inspectRun.transportBytes,
   }));
 }
-
 main().catch((error) => fail(String(error)));

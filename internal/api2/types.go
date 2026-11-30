@@ -261,12 +261,26 @@ type CapabilityBinding struct {
 	OutputSchemaRef string `json:"outputSchemaRef"`
 }
 
+// ContextBinding is the checked Context name to exact Schema export mapping. It
+// is artifact evidence, not an author-facing or runtime-selection surface: the
+// Runtime uses it to recover which Schema export backs context.<name>.
+type ContextBinding struct {
+	Name            string `json:"name"`
+	DependencyID    string `json:"dependencyId"`
+	StablePackageID string `json:"stablePackageId"`
+	SchemaID        string `json:"schemaId"`
+	Dialect         string `json:"dialect"`
+	SchemaPath      string `json:"schemaPath"`
+	Pointer         string `json:"pointer,omitempty"`
+}
+
 // SkillArtifact is one Skill's compiled artifact description.
 type SkillArtifact struct {
 	Name               string                 `json:"name"`
 	SourceFiles        []string               `json:"sourceFiles"`
 	CompiledFiles      []string               `json:"compiledFiles"`
 	CapabilityBindings []CapabilityBinding    `json:"capabilityBindings"`
+	ContextBindings    []ContextBinding       `json:"contextBindings,omitempty"`
 	RequestSchema      *RequestSchemaMetadata `json:"requestSchema,omitempty"`
 	When               *WhenMetadata          `json:"when,omitempty"`
 }

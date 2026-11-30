@@ -61,6 +61,24 @@ func hostContextExports() []api2.Export {
 	}}
 }
 
+func api2ExportUe() []api2.Export {
+	return api2ExportUeAt("common/ue.schema.json")
+}
+
+func api2ExportUeAt(path string) []api2.Export {
+	return []api2.Export{{
+		Kind: "schema", ID: "urn:connectionagent:ca:context:ue:v1",
+		Owner: "urn:connectionagent:owner:ca-context", Dialect: "g4", Path: path,
+	}}
+}
+
+func hostContextExportsAt(subjectPath string) []api2.Export {
+	return []api2.Export{{
+		Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
+		Dialect: "g4", Path: subjectPath,
+	}}
+}
+
 func hostContextPublisher() api2.Publisher {
 	return api2.Publisher{ID: "urn:connectionagent:owner:ca-context", Kind: "host-context"}
 }
@@ -151,6 +169,33 @@ func TestContextSchemaOnlyBinding(t *testing.T) {
 	}
 	if len(manifest.Skills[0].CapabilityBindings) != 0 {
 		t.Fatalf("schema-only context produced capability bindings: %+v", manifest.Skills[0].CapabilityBindings)
+	}
+	if len(manifest.Skills[0].ContextBindings) != 1 {
+		t.Fatalf("context bindings missing from the artifact: %+v", manifest.Skills[0].ContextBindings)
+	}
+	contextBinding := manifest.Skills[0].ContextBindings[0]
+	if contextBinding.Name != "subject" || contextBinding.DependencyID != "host-context" ||
+		contextBinding.SchemaID != hostContextSubjectID || contextBinding.SchemaPath != "subject.schema.json" {
+		t.Fatalf("context binding = %+v", contextBinding)
+	}
+	// Runtime recovery contract: context.<name> -> contextBindings[name] ->
+	// dependencyClosure[dependencyId].schemaExports[schemaId].
+	dependencyByID := map[string]api2.Dependency{}
+	for _, candidate := range manifest.DependencyClosure {
+		dependencyByID[candidate.DependencyID] = candidate
+	}
+	closureEntry, ok := dependencyByID[contextBinding.DependencyID]
+	if !ok || closureEntry.StablePackageID != contextBinding.StablePackageID {
+		t.Fatalf("Runtime cannot recover the Context dependency: %+v", closureEntry)
+	}
+	found := false
+	for _, export := range closureEntry.SchemaExports {
+		if export.ID == contextBinding.SchemaID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Runtime cannot recover context Schema from the artifact: %+v", closureEntry)
 	}
 	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
 		t.Fatalf("context artifact verify failed: %+v", diagnostics)
@@ -378,4 +423,205 @@ func mustManifest(t *testing.T, snapshot Snapshot) api2.InterfacePackage {
 		t.Fatalf("decode manifest: %v", err)
 	}
 	return manifest
+}
+
+func TestContextExportWithoutRootIDStillEntersClosure(t *testing.T) {
+	schema := `{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {"supi": {"type": "string"}}
+}`
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": schema}, hostContextExports())
+	skill := contextSkill(t, contextContract, contextProcedure, nil)
+	_, contexts, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if len(diagnostics) != 0 || len(contexts) != 1 {
+		t.Fatalf("schema without root $id rejected: %+v", diagnostics)
+	}
+	if len(closure) != 1 || len(closure[0].SchemaExports) != 1 || closure[0].SchemaExports[0].ID != hostContextSubjectID {
+		t.Fatalf("manifest export id was not kept in closure: %+v", closure)
+	}
+
+	request := buildRequestFromFiles(assurancePackage(contextContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": contextProcedure,
+	}))
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build without root $id failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if len(manifest.DependencyClosure) != 1 || len(manifest.DependencyClosure[0].SchemaExports) != 1 ||
+		manifest.DependencyClosure[0].SchemaExports[0].ID != hostContextSubjectID {
+		t.Fatalf("manifest closure omitted the Context Schema: %+v", manifest.DependencyClosure)
+	}
+}
+
+func TestContextExportRootIDMismatchRejected(t *testing.T) {
+	schema := `{
+  "$id": "urn:connectionagent:ca:context:other:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {"supi": {"type": "string"}}
+}`
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": schema}, hostContextExports())
+	skill := contextSkill(t, contextContract, contextProcedure, nil)
+	_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if !codes(diagnostics)["CONTEXT_SCHEMA_MISMATCH"] {
+		t.Fatalf("export/root $id mismatch accepted: %+v", diagnostics)
+	}
+}
+
+func TestContextExportPointerSelectsSubschema(t *testing.T) {
+	bundle := `{
+  "components": {
+    "schemas": {
+      "Subject": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"supi": {"type": "string"}}
+      }
+    }
+  }
+}`
+	exports := []api2.Export{{
+		Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
+		Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Subject",
+	}}
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"bundle.json": bundle}, exports)
+	skill := contextSkill(t, contextContract, contextProcedure, nil)
+	_, contexts, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if len(diagnostics) != 0 || len(contexts) != 1 || contexts[0].Pointer != "#/components/schemas/Subject" {
+		t.Fatalf("valid export pointer rejected: contexts=%+v diagnostics=%+v", contexts, diagnostics)
+	}
+	if len(closure) != 1 || len(closure[0].SchemaExports) != 1 || closure[0].SchemaExports[0].ID != hostContextSubjectID {
+		t.Fatalf("pointer export id missing from closure: %+v", closure)
+	}
+}
+
+func TestContextExportInvalidPointerRejected(t *testing.T) {
+	bundle := `{"components": {"schemas": {}}}`
+	exports := []api2.Export{{
+		Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
+		Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Missing",
+	}}
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"bundle.json": bundle}, exports)
+	skill := contextSkill(t, contextContract, contextProcedure, nil)
+	_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if !codes(diagnostics)["CONTEXT_SCHEMA_MISMATCH"] {
+		t.Fatalf("dangling export pointer accepted: %+v", diagnostics)
+	}
+}
+
+func TestContextBindingMustBeCoveredByDependencyClosure(t *testing.T) {
+	request := buildRequestFromFiles(assurancePackage(contextContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": contextProcedure,
+	}))
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": hostContextSchema}, hostContextExports())
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	manifest.Skills[0].ContextBindings[0].SchemaID = "urn:missing"
+	if !hasAPICode(api2.ValidateArtifactManifest(manifest), "CONTEXT_SCHEMA_MISMATCH") {
+		t.Fatal("context binding outside dependency closure accepted")
+	}
+
+	manifest, err = api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	manifest.Skills[0].ContextBindings[0].DependencyID = "missing"
+	if !hasAPICode(api2.ValidateArtifactManifest(manifest), "CONTEXT_SCHEMA_MISMATCH") {
+		t.Fatal("context binding with unknown dependency accepted")
+	}
+}
+
+func TestContextExportPointerHashSelectsRoot(t *testing.T) {
+	exports := []api2.Export{{
+		Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context",
+		Dialect: "g4", Path: "subject.schema.json", Pointer: "#",
+	}}
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": hostContextSchema}, exports)
+	skill := contextSkill(t, contextContract, contextProcedure, nil)
+	_, contexts, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if len(diagnostics) != 0 || len(contexts) != 1 {
+		t.Fatalf("pointer # rejected: %+v", diagnostics)
+	}
+	if len(closure) != 1 || len(closure[0].SchemaExports) != 1 {
+		t.Fatalf("pointer # closure = %+v", closure)
+	}
+}
+
+func TestContextPointerRefClosureKeepsExportedSubschemas(t *testing.T) {
+	bundle := `{
+  "components": {
+    "schemas": {
+      "Subject": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"ue": {"$ref": "#/components/schemas/Ue"}}
+      },
+      "Ue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"supi": {"type": "string"}}
+      }
+    }
+  }
+}`
+	exports := []api2.Export{
+		{Kind: "schema", ID: hostContextSubjectID, Owner: "urn:connectionagent:owner:ca-context", Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Subject"},
+		{Kind: "schema", ID: "urn:connectionagent:ca:context:ue:v1", Owner: "urn:connectionagent:owner:ca-context", Dialect: "g4", Path: "bundle.json", Pointer: "#/components/schemas/Ue"},
+	}
+	procedure := `start: n1
+inputs:
+  supi: context.subject.ue.supi
+nodes:
+  n1:
+    operation:
+      script: transform
+      arguments: {}
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	skill := contextSkill(t, contextContract, procedure, nil)
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0", map[string]string{"bundle.json": bundle}, exports)
+	_, contexts, closure, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if len(diagnostics) != 0 || len(contexts) != 1 {
+		t.Fatalf("pointer ref context rejected: %+v", diagnostics)
+	}
+	if len(closure) != 1 || len(closure[0].SchemaExports) != 2 {
+		t.Fatalf("pointer ref closure = %+v", closure)
+	}
+	ids := map[string]bool{}
+	for _, export := range closure[0].SchemaExports {
+		ids[export.ID] = true
+	}
+	if !ids[hostContextSubjectID] || !ids["urn:connectionagent:ca:context:ue:v1"] {
+		t.Fatalf("pointer ref export IDs missing: %+v", closure[0].SchemaExports)
+	}
 }

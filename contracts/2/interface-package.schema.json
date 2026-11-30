@@ -65,6 +65,7 @@
     },
     "exports": {
       "type": "array",
+      "minItems": 1,
       "maxItems": 8192,
       "items": {
         "$ref": "#/$defs/export"
@@ -79,6 +80,62 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "exports": {
+            "not": {
+              "contains": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "capability",
+                      "callable"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "exports"
+        ]
+      },
+      "then": {
+        "properties": {
+          "exports": {
+            "contains": {
+              "properties": {
+                "kind": {
+                  "const": "schema"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "not": {
+              "contains": {
+                "properties": {
+                  "kind": {
+                    "const": "evidenceGuarantee"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "posixPath": {
       "type": "string",

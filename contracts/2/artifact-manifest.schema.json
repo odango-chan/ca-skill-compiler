@@ -549,6 +549,50 @@
         }
       }
     },
+    "contextBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "dependencyId",
+        "stablePackageId",
+        "schemaId",
+        "dialect",
+        "schemaPath"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "dependencyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        },
+        "stablePackageId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+        },
+        "schemaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "dialect": {
+          "enum": [
+            "g4",
+            "openapi-3.0"
+          ]
+        },
+        "schemaPath": {
+          "$ref": "#/$defs/posixPath"
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(#|#/.*)$"
+        }
+      }
+    },
     "skill": {
       "type": "object",
       "additionalProperties": false,
@@ -585,6 +629,13 @@
           "maxItems": 4096,
           "items": {
             "$ref": "#/$defs/capabilityBinding"
+          }
+        },
+        "contextBindings": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/contextBinding"
           }
         },
         "requestSchema": {

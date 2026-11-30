@@ -26,27 +26,16 @@ func Inspect(request api2.BuildRequest) api2.DependencyInspection {
 		return inspection
 	}
 	for _, dependency := range request.ResolvedDependencies {
-		files := map[string][]byte{}
-		for _, file := range dependency.Files {
-			files[file.Path] = file.Bytes
-		}
-		data, ok := files[dependency.InterfacePackagePath]
-		if !ok {
-			inspection.Diagnostics = append(inspection.Diagnostics, api2.Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_SNAPSHOT_MISSING",
-				Path: dependency.InterfacePackagePath, Message: "interface package manifest is missing from the dependency snapshot",
-			})
+		snapshot := snapshotFromDependency(dependency)
+		candidate, snapshotDiagnostics := decodeSnapshot(snapshot)
+		converted := convertDiagnostics(snapshotDiagnostics)
+		inspection.Diagnostics = append(inspection.Diagnostics, converted...)
+		if apiHasError(converted) || candidate.manifest == nil {
+			// Do not publish an export projection for an invalid snapshot: a
+			// half-valid package must never be misclassified as schema-only.
 			continue
 		}
-		manifest, err := api2.DecodeInterfacePackageJSON(data)
-		if err != nil {
-			inspection.Diagnostics = append(inspection.Diagnostics, api2.Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
-				Path: dependency.InterfacePackagePath, Message: err.Error(),
-			})
-			continue
-		}
-		inspection.Diagnostics = append(inspection.Diagnostics, api2.ValidateInterfacePackage(manifest)...)
+		manifest := *candidate.manifest
 
 		schemaPaths := map[string]string{}
 		schemaList := []api2.Export{}
@@ -69,7 +58,7 @@ func Inspect(request api2.BuildRequest) api2.DependencyInspection {
 			Version: dependency.Version, Publisher: dependency.Publisher,
 			Role: "schema-only", CapabilityExports: []string{}, CallableExports: []string{}, SchemaExports: []string{},
 		}
-		if len(capabilityList) > 0 {
+		if len(capabilityList) > 0 || len(callableList) > 0 {
 			entry.Role = "capability"
 		}
 		for _, export := range capabilityList {

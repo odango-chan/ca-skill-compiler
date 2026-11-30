@@ -176,3 +176,36 @@ func sortedKeys2(files map[string][]byte) []string {
 	}
 	return keys
 }
+
+func TestBuildSuccessKeepsWarningDiagnostics(t *testing.T) {
+	request := buildRequestFromFiles(simpleProcedurePackage())
+	snapshot := testSnapshot(t, "mas", "urn:example:mas", []api2.Export{
+		{Kind: "schema", ID: "urn:unused", Owner: "o", Dialect: "g4", Path: "schemas/unused.json"},
+	}, "schemas/unused.json")
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("warning-only build failed: %+v", result.Diagnostics)
+	}
+	if !containsCode(result.Diagnostics, "UNUSED_DEPENDENCY") {
+		t.Fatalf("successful BuildResult dropped the warning: %+v", result.Diagnostics)
+	}
+	if len(result.DependencyClosure) != 0 {
+		t.Fatalf("unused dependency entered closure: %+v", result.DependencyClosure)
+	}
+	if diagnostics := api2.ValidateBuildResult(result); len(diagnostics) != 0 {
+		t.Fatalf("result with warning invalid: %+v", diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if len(manifest.DependencyClosure) != 0 {
+		t.Fatalf("manifest closure = %+v", manifest.DependencyClosure)
+	}
+}

@@ -12,12 +12,17 @@ import (
 
 func testInterfaceManifest(t *testing.T, packageID string, exports []api2.Export, schemaFiles ...string) []byte {
 	t.Helper()
+	return testInterfaceManifestWithPublisher(t, packageID, api2.Publisher{ID: "urn:example:publisher", Kind: "owner"}, exports, schemaFiles...)
+}
+
+func testInterfaceManifestWithPublisher(t *testing.T, packageID string, publisher api2.Publisher, exports []api2.Export, schemaFiles ...string) []byte {
+	t.Helper()
 	pkg := api2.InterfacePackage{
 		APIVersion:     api2.InterfacePackageAPIVersion,
 		PackageID:      packageID,
 		Version:        "1.6.0",
 		LanguageTarget: api2.LanguageTarget,
-		Publisher:      api2.Publisher{ID: "urn:example:publisher", Kind: "owner"},
+		Publisher:      publisher,
 		Dependencies:   []api2.PackageEdge{},
 		Exports:        exports,
 		Files:          []api2.FileEntry{{Path: "manifest.json"}},

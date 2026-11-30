@@ -151,60 +151,12 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 			})
 			continue
 		}
-		data, ok := snapshot.Files[snapshot.InterfacePackagePath]
-		if !ok {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_SNAPSHOT_MISSING",
-				Path: skill.Contract.Path, Line: dependency.Ref.Line, Column: dependency.Ref.Column,
-				Message: "interface package manifest is missing from the dependency snapshot: " + snapshot.InterfacePackagePath,
-			})
+		candidate, snapshotDiagnostics := decodeSnapshot(snapshot)
+		diagnostics = append(diagnostics, snapshotDiagnostics...)
+		if candidate.manifest == nil {
 			continue
 		}
-		manifest, err := api2.DecodeInterfacePackageJSON(data)
-		if err != nil {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
-				Path: snapshot.InterfacePackagePath, Message: "interface package manifest is not valid: " + err.Error(),
-			})
-			continue
-		}
-		for _, manifestDiagnostic := range api2.ValidateInterfacePackage(manifest) {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: manifestDiagnostic.Severity, Phase: manifestDiagnostic.Phase,
-				Code: manifestDiagnostic.Code, Path: snapshot.InterfacePackagePath,
-				Line: manifestDiagnostic.Line, Column: manifestDiagnostic.Column, Message: manifestDiagnostic.Message,
-			})
-		}
-		if manifest.PackageID != snapshot.StablePackageID || manifest.Version != snapshot.Version {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
-				Path:    snapshot.InterfacePackagePath,
-				Message: "interface package stable id or version does not match the resolved snapshot",
-			})
-			continue
-		}
-		if manifest.Publisher != snapshot.Publisher {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_PUBLISHER_MISMATCH",
-				Path:    snapshot.InterfacePackagePath,
-				Message: "interface package publisher does not match the resolved snapshot publisher",
-			})
-			continue
-		}
-		if manifest.LanguageTarget != api2.LanguageTarget {
-			diagnostics = append(diagnostics, Diagnostic{
-				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_LANGUAGE_TARGET_MISMATCH",
-				Path:    snapshot.InterfacePackagePath,
-				Message: "interface package languageTarget does not match the only supported language target",
-			})
-			continue
-		}
-		fileDiagnostics := manifestFilesPresent(manifest, snapshot)
-		if len(fileDiagnostics) > 0 {
-			diagnostics = append(diagnostics, fileDiagnostics...)
-			continue
-		}
-		resolved = append(resolved, resolvedSnapshot{snapshot: snapshot, manifest: &manifest})
+		resolved = append(resolved, candidate)
 	}
 	for _, snapshot := range snapshots {
 		if !declared[snapshot.Alias] {
@@ -216,6 +168,60 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 		}
 	}
 	return resolved, diagnostics
+}
+
+// decodeSnapshot is the single snapshot identity gate shared by Build and
+// DependencyInspection: manifest bytes, Interface Package validation, the exact
+// identity tuple, and the manifest files[] snapshot closure.
+func decodeSnapshot(snapshot Snapshot) (resolvedSnapshot, []Diagnostic) {
+	diagnostics := []Diagnostic{}
+	data, ok := snapshot.Files[snapshot.InterfacePackagePath]
+	if !ok {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_SNAPSHOT_MISSING",
+			Path:    snapshot.InterfacePackagePath,
+			Message: "interface package manifest is missing from the dependency snapshot",
+		})
+		return resolvedSnapshot{}, diagnostics
+	}
+	manifest, err := api2.DecodeInterfacePackageJSON(data)
+	if err != nil {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
+			Path: snapshot.InterfacePackagePath, Message: "interface package manifest is not valid: " + err.Error(),
+		})
+		return resolvedSnapshot{}, diagnostics
+	}
+	for _, manifestDiagnostic := range api2.ValidateInterfacePackage(manifest) {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: manifestDiagnostic.Severity, Phase: manifestDiagnostic.Phase,
+			Code: manifestDiagnostic.Code, Path: snapshot.InterfacePackagePath,
+			Line: manifestDiagnostic.Line, Column: manifestDiagnostic.Column, Message: manifestDiagnostic.Message,
+		})
+	}
+	if manifest.PackageID != snapshot.StablePackageID || manifest.Version != snapshot.Version {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+			Path:    snapshot.InterfacePackagePath,
+			Message: "interface package stable id or version does not match the resolved snapshot",
+		})
+	}
+	if manifest.Publisher != snapshot.Publisher {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_PUBLISHER_MISMATCH",
+			Path:    snapshot.InterfacePackagePath,
+			Message: "interface package publisher does not match the resolved snapshot publisher",
+		})
+	}
+	if manifest.LanguageTarget != api2.LanguageTarget {
+		diagnostics = append(diagnostics, Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_LANGUAGE_TARGET_MISMATCH",
+			Path:    snapshot.InterfacePackagePath,
+			Message: "interface package languageTarget does not match the only supported language target",
+		})
+	}
+	diagnostics = append(diagnostics, manifestFilesPresent(manifest, snapshot)...)
+	return resolvedSnapshot{snapshot: snapshot, manifest: &manifest}, diagnostics
 }
 
 func manifestFilesPresent(manifest api2.InterfacePackage, snapshot Snapshot) []Diagnostic {

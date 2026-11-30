@@ -134,6 +134,27 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
+	buildResultFailureWithClosure := `{
+		"apiVersion": "` + buildResultAPI + `",
+		"success": false,
+		"diagnostics": [{
+			"severity": "error",
+			"phase": "C_STATIC",
+			"code": "CEL_INVALID",
+			"path": "skills/demo/assurance/contract.yaml",
+			"message": "unsafe input access"
+		}],
+		"dependencyClosure": [{
+			"dependencyId": "mas",
+			"stablePackageId": "urn:example:mas",
+			"version": "1.6.0",
+			"publisher": {"id": "urn:example:publisher", "kind": "owner"},
+			"callableExports": [],
+			"schemaExports": []
+		}],
+		"outputFiles": []
+	}`
+
 	buildResultFailureWithOutput := `{
 		"apiVersion": "` + buildResultAPI + `",
 		"success": false,
@@ -218,6 +239,109 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 			{"kind": "capability", "id": "mas.sc.context.create", "owner": "openamsm.smf.mas", "callables": ["A", "B"]}
 		],
 		"files": [{"path": "manifest.json"}]
+	}`
+
+	interfacePackageSchemaOnly := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:connectionagent:ca:host-context",
+		"version": "2.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:connectionagent:owner:ca-context", "kind": "host-context"},
+		"dependencies": [],
+		"exports": [
+			{"kind": "schema", "id": "urn:connectionagent:ca:context:subject:v1", "owner": "urn:connectionagent:owner:ca-context", "dialect": "g4", "path": "subject.schema.json"}
+		],
+		"files": [{"path": "subject.schema.json"}]
+	}`
+
+	interfacePackageEmptyExports := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:connectionagent:ca:host-context",
+		"version": "2.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:connectionagent:owner:ca-context", "kind": "host-context"},
+		"dependencies": [],
+		"exports": [],
+		"files": [{"path": "manifest.json"}]
+	}`
+
+	interfacePackageEvidenceOnly := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:connectionagent:ca:host-context",
+		"version": "2.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:connectionagent:owner:ca-context", "kind": "host-context"},
+		"dependencies": [],
+		"exports": [
+			{"kind": "evidenceGuarantee", "id": "urn:ctx:evidence", "owner": "urn:connectionagent:owner:ca-context", "path": "evidence.json"}
+		],
+		"files": [{"path": "evidence.json"}]
+	}`
+
+	interfacePackageSchemaAndEvidence := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:connectionagent:ca:host-context",
+		"version": "2.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:connectionagent:owner:ca-context", "kind": "host-context"},
+		"dependencies": [],
+		"exports": [
+			{"kind": "schema", "id": "urn:connectionagent:ca:context:subject:v1", "owner": "urn:connectionagent:owner:ca-context", "dialect": "g4", "path": "subject.schema.json"},
+			{"kind": "evidenceGuarantee", "id": "urn:ctx:evidence", "owner": "urn:connectionagent:owner:ca-context", "path": "evidence.json"}
+		],
+		"files": [{"path": "subject.schema.json"}, {"path": "evidence.json"}]
+	}`
+
+	inspectionSchemaOnlyWithoutSchema := `{
+		"apiVersion": "` + inspectionAPI + `",
+		"diagnostics": [],
+		"dependencies": [{
+			"dependencyId": "host-context",
+			"stablePackageId": "urn:connectionagent:ca:host-context",
+			"version": "1.6.0",
+			"publisher": {"id": "urn:connectionagent:ca:host-context", "kind": "host-context"},
+			"role": "schema-only",
+			"capabilityExports": [],
+			"callableExports": [],
+			"schemaExports": []
+		}],
+		"capabilities": [],
+		"callables": [],
+		"schemas": []
+	}`
+
+	artifactManifestContextBindings := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [{
+			"dependencyId": "host-context",
+			"stablePackageId": "urn:connectionagent:ca:host-context",
+			"version": "2.0.0",
+			"publisher": {"id": "urn:connectionagent:owner:ca-context", "kind": "host-context"},
+			"callableExports": [],
+			"schemaExports": [{"id": "urn:connectionagent:ca:context:subject:v1", "dialect": "g4"}]
+		}],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"contextBindings": [{
+				"name": "subject",
+				"dependencyId": "host-context",
+				"stablePackageId": "urn:connectionagent:ca:host-context",
+				"schemaId": "urn:connectionagent:ca:context:subject:v1",
+				"dialect": "g4",
+				"schemaPath": "subject.schema.json"
+			}]
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
 	artifactManifestG4 := `{
@@ -322,11 +446,18 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"build request digest field rejected", "build-request", buildRequestUnknownField, false},
 		{"build result success", "build-result", buildResultSuccess, true},
 		{"build result failure carries no output", "build-result", buildResultFailureWithOutput, false},
+		{"build result failure carries no dependency closure", "build-result", buildResultFailureWithClosure, false},
 		{"inspection schema-only closure", "dependency-inspection", inspectionSchemaOnly, true},
 		{"inspection schema-only cannot carry capability", "dependency-inspection", inspectionSchemaOnlyWithCapability, false},
+		{"inspection schema-only requires a Schema export", "dependency-inspection", inspectionSchemaOnlyWithoutSchema, false},
 		{"interface package positive", "interface-package", interfacePackagePositive, true},
 		{"interface package capability cardinality", "interface-package", interfacePackageTwoCallables, false},
+		{"interface package schema-only", "interface-package", interfacePackageSchemaOnly, true},
+		{"interface package empty exports", "interface-package", interfacePackageEmptyExports, false},
+		{"interface package evidence-only", "interface-package", interfacePackageEvidenceOnly, false},
+		{"interface package schema plus evidence", "interface-package", interfacePackageSchemaAndEvidence, false},
 		{"artifact manifest local g4 and when", "artifact-manifest", artifactManifestG4, true},
+		{"artifact manifest context bindings", "artifact-manifest", artifactManifestContextBindings, true},
 		{"artifact manifest dialect/location mismatch", "artifact-manifest", artifactManifestDialectMismatch, false},
 		{"artifact manifest when source location", "artifact-manifest", artifactManifestWrongWhenSource, false},
 	}

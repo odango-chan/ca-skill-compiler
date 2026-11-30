@@ -28,6 +28,11 @@ lists the five contracts, their `apiVersion`, schema `$id` and the
 fails if the index, the schemas and the Go constants disagree, if a schema on disk
 is missing from the index, or if a digest field appears.
 
+`DependencyInspection /2` is a public capability of both the native `skillc2`
+CLI and the `skillc2-wasm` entry point. The real-Chromium harness compares both
+`BuildResult`/artifact bytes and the `DependencyInspection` projection between
+Native and the WASM Worker; there is no Native-only inspection carve-out.
+
 ## Normative sources
 
 - Next design snapshot `ca-agent-next@a309537630c7c481208771147c3ea2a318144592`:
@@ -75,8 +80,16 @@ pins the exact snapshot the caller resolved. The Compiler:
 
 An Interface Package is produced by the Publisher (`ca-client-tools`), not by the
 Owner or Provider directly (EC02 §5.1.1). A Schema-only Interface Package exports
-schemas and nothing else; zero Capability and zero Callable exports are legal and
-must not be read as "no schema dependencies".
+schemas and nothing else: zero Capability and zero Callable exports are legal and
+must not be read as "no schema dependencies". Such a package must export at least
+one `schema` and must not export `evidenceGuarantee`; an empty package, an
+evidence-only package and a schema+evidence package are rejected, never
+misreported as schema-only.
+
+When several Skills in one BuildRequest reference the same dependency identity,
+their closure projections are unioned (Callable and Schema exports merged and
+sorted). A conflicting identity tuple or export identity for the same alias
+fails the Build.
 
 ### Context dependencies
 
@@ -114,6 +127,16 @@ validated local G.4 closure. The exact lowering rules are:
 - Local G.4 `$ref` (exact `$id` or package-relative path) is expanded from the
   validated closure. `$ref` with assertion siblings, unsupported fragments,
   unresolved targets and cycles fail before an artifact is produced.
+- Relative references are normalized as POSIX URI-references (`path.Clean`)
+  against the referring file, and must stay inside the Skill package or the
+  dependency snapshot. `../` moves to the parent directory; it is never removed
+  textually. Scheme/authority/query/fragment, absolute paths and root escape are
+  rejected by the same resolver used by the G.4 validator, CEL input builder and
+  Context resolver.
+
+A successful BuildResult keeps non-blocking warning diagnostics (for example an
+unused resolved snapshot); only `severity=error` blocks output. A failed
+BuildResult carries neither output files nor a dependency closure.
 
 ## Artifact layout
 
@@ -135,6 +158,12 @@ local `$ref` closure are normalized into artifact files. An external OAS3 root i
 single-`$ref` alias and is represented in the manifest by dependency identity, source
 file and JSON Pointer; the original YAML is never copied, projected or listed as a
 Compiler output file.
+
+A Skill that declares `Contract.contexts` records the checked mapping in
+`skills[].contextBindings[]` (`name`, `dependencyId`, `stablePackageId`, `schemaId`,
+`dialect`, `schemaPath`, optional `pointer`). Runtime resolves
+`context.<name>` through that binding to the exact Schema export listed in
+`dependencyClosure[].schemaExports[]`; it never guesses the mapping from a name.
 
 ## Open decisions for independent review
 

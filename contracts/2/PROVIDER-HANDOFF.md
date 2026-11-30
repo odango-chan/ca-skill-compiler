@@ -59,10 +59,15 @@ version is not enough.
 | `evidenceGuarantee` | `id`, `owner`, `path` | file must be declared in `files[]` (`EXPORT_INVALID` otherwise) |
 
 A **Schema-only** package is legal: zero `capability` and zero `callable`
-exports, only `schema` exports. It creates no Capability grant, no Callable
-binding and no Tool allowlist, but its Schema exports still enter the dependency
-closure when a Skill references them. A Schema-only Host Context package is
-consumed only through `Contract.contexts`:
+exports, only `schema` exports. It must contain at least one `schema` export and
+must not contain an `evidenceGuarantee` export; an empty package, an
+evidence-only package and a schema+evidence package are rejected. It creates no
+Capability grant, no Callable binding and no Tool allowlist, but its Schema
+exports still enter the dependency closure when a Skill references them. A
+Schema export may select a sub-Schema with an RFC 6901 `pointer`; the selected
+root's `$id`, when present, must equal the manifest export `id`, and a missing
+root `$id` is allowed because the manifest export `id` is the identity. A
+Schema-only Host Context package is consumed only through `Contract.contexts`:
 
 ```yaml
 dependencies:

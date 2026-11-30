@@ -154,7 +154,9 @@ func annotation(node *yaml.Node, name string) string {
 func (v *g4Validator) indexLocalSchemas(diagnostics *[]Diagnostic) {
 	prefix := "skills/" + v.skillName + "/"
 	for path, data := range v.files {
-		if !strings.HasPrefix(path, prefix+"schemas/") || !strings.HasSuffix(path, ".schema.yaml") {
+		// Any package-local Schema file may be referenced; the entry file itself
+		// is still required to live under schemas/ by Contract.requestSchema.
+		if !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, ".schema.yaml") {
 			continue
 		}
 		// Unreachable local Schemas are outside the selected closure: a parse
@@ -178,29 +180,22 @@ func (v *g4Validator) indexLocalSchemas(diagnostics *[]Diagnostic) {
 
 func (v *g4Validator) resolveReference(fromPath, reference string) *LocalSchema {
 	if strings.HasPrefix(reference, "#") {
-		if schema, ok := v.byPath[fromPath]; ok {
-			return schema
+		if reference == "#" {
+			return v.byPath[fromPath]
 		}
 		return nil
 	}
 	if schema, ok := v.byID[reference]; ok {
 		return schema
 	}
-	trimmed := strings.TrimSuffix(reference, "#")
-	if schema, ok := v.byPath["skills/"+v.skillName+"/"+trimmed]; ok {
-		return schema
+	candidates, err := referenceCandidates(fromPath, "skills/"+v.skillName, reference)
+	if err != nil {
+		return nil
 	}
-	// File-relative resolution per RFC 3986 (no network, package root only).
-	base := ""
-	if index := strings.LastIndex(fromPath, "/"); index >= 0 {
-		base = fromPath[:index+1]
-	}
-	candidate := base + trimmed
-	for strings.Contains(candidate, "/../") {
-		candidate = strings.Replace(candidate, "/../", "/", 1)
-	}
-	if schema, ok := v.byPath[candidate]; ok {
-		return schema
+	for _, candidate := range candidates {
+		if schema, ok := v.byPath[candidate]; ok {
+			return schema
+		}
 	}
 	return nil
 }

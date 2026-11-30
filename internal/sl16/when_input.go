@@ -90,19 +90,16 @@ func (s *schemaIndex) resolve(fromPath, reference string) *LocalSchema {
 	if schema, ok := s.byID[reference]; ok {
 		return schema
 	}
-	trimmed := strings.TrimSuffix(reference, "#")
-	if schema, ok := s.byPath["skills/"+s.skillName+"/"+trimmed]; ok {
-		return schema
+	candidates, err := referenceCandidates(fromPath, "skills/"+s.skillName, reference)
+	if err != nil {
+		return nil
 	}
-	base := fromPath
-	if index := strings.LastIndex(base, "/"); index >= 0 {
-		base = base[:index+1]
+	for _, candidate := range candidates {
+		if schema, ok := s.byPath[candidate]; ok {
+			return schema
+		}
 	}
-	candidate := base + trimmed
-	for strings.Contains(candidate, "/../") {
-		candidate = strings.Replace(candidate, "/../", "/", 1)
-	}
-	return s.byPath[candidate]
+	return nil
 }
 
 type inputTypeBuilder struct {

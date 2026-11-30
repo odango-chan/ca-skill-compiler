@@ -1,7 +1,7 @@
 //go:build js && wasm
 
 // Command skillc2-wasm exposes the same CA-SL 1.6.0 /2 core as the native CLI.
-// There is no second implementation: check/build/verify call internal/sl16.
+// There is no second implementation: check/build/verify/inspect call internal/sl16.
 package main
 
 import (
@@ -91,6 +91,23 @@ func verifyRespond() js.Func {
 	})
 }
 
+func inspectRespond() js.Func {
+	return js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) != 1 || args[0].Type() != js.TypeString {
+			return errorJSON("REQUEST_INVALID", "expected BuildRequest JSON string")
+		}
+		request, err := api2.DecodeBuildRequestJSON([]byte(args[0].String()))
+		if err != nil {
+			return errorJSON("REQUEST_INVALID", err.Error())
+		}
+		raw, err := json.Marshal(sl16.Inspect(request))
+		if err != nil {
+			return errorJSON("INTERNAL", err.Error())
+		}
+		return string(raw)
+	})
+}
+
 func resultJSON(result api2.BuildResult) string {
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -107,8 +124,10 @@ func errorJSON(code, message string) string {
 func main() {
 	check, build := respond("check"), respond("build")
 	verify := verifyRespond()
+	inspect := inspectRespond()
 	js.Global().Set("skillc2Check", check)
 	js.Global().Set("skillc2Build", build)
 	js.Global().Set("skillc2Verify", verify)
+	js.Global().Set("skillc2Inspect", inspect)
 	<-make(chan struct{})
 }

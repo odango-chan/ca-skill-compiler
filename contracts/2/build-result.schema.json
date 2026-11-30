@@ -57,6 +57,9 @@
         "properties": {
           "outputFiles": {
             "maxItems": 0
+          },
+          "dependencyClosure": {
+            "maxItems": 0
           }
         }
       }

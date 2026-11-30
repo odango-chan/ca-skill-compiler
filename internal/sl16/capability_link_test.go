@@ -172,3 +172,160 @@ func TestBuildDeduplicatesSharedDependencyClosure(t *testing.T) {
 		t.Fatalf("manifest invalid: %+v", diagnostics)
 	}
 }
+
+func twoCapabilityFixture() []api2.Export {
+	return []api2.Export{
+		{Kind: "capability", ID: "mas.a", Owner: "o", Callables: []string{"A"}},
+		{Kind: "capability", ID: "mas.b", Owner: "o", Callables: []string{"B"}},
+		{Kind: "callable", ID: "A", Owner: "o", CallableKind: "operation", Effect: "MUTATION", InputSchemaRef: "urn:a-in", OutputSchemaRef: "urn:a-out"},
+		{Kind: "callable", ID: "B", Owner: "o", CallableKind: "operation", Effect: "MUTATION", InputSchemaRef: "urn:b-in", OutputSchemaRef: "urn:b-out"},
+		{Kind: "schema", ID: "urn:a-in", Owner: "o", Dialect: "g4", Path: "schemas/a-in.json"},
+		{Kind: "schema", ID: "urn:a-out", Owner: "o", Dialect: "g4", Path: "schemas/a-out.json"},
+		{Kind: "schema", ID: "urn:b-in", Owner: "o", Dialect: "g4", Path: "schemas/b-in.json"},
+		{Kind: "schema", ID: "urn:b-out", Owner: "o", Dialect: "g4", Path: "schemas/b-out.json"},
+	}
+}
+
+func operationProcedureFor(capability string) string {
+	return "start: n1\nnodes:\n  n1:\n    operation:\n      capability: " + capability + "\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n"
+}
+
+func TestBuildMergesDifferentCapabilitiesFromSharedDependency(t *testing.T) {
+	files := assurancePackage("dependencies:\n  mas: urn:example:mas\ncapabilities:\n  - mas.a\n", map[string]string{
+		"skills/demo/assurance/procedure.yaml": operationProcedureFor("mas.a"),
+	})
+	files["skills/second/SKILL.md"] = []byte("---\nname: second\ndescription: second\n---\n")
+	files["skills/second/assurance/contract.yaml"] = []byte("dependencies:\n  mas: urn:example:mas\ncapabilities:\n  - mas.b\n")
+	files["skills/second/assurance/procedure.yaml"] = []byte(operationProcedureFor("mas.b"))
+	request := buildRequestFromFiles(files)
+	snapshot := testSnapshot(t, "mas", "urn:example:mas", twoCapabilityFixture(),
+		"schemas/a-in.json", "schemas/a-out.json", "schemas/b-in.json", "schemas/b-out.json")
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("shared dependency build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if len(manifest.DependencyClosure) != 1 {
+		t.Fatalf("dependency closure = %+v", manifest.DependencyClosure)
+	}
+	closure := manifest.DependencyClosure[0]
+	if len(closure.CallableExports) != 2 || len(closure.SchemaExports) != 4 {
+		t.Fatalf("merged exports lost later Skill: %+v", closure)
+	}
+	callables := map[string]bool{}
+	for _, export := range closure.CallableExports {
+		callables[export.ID] = true
+	}
+	if !callables["A"] || !callables["B"] {
+		t.Fatalf("merged Callable allowlist = %+v", closure.CallableExports)
+	}
+	if len(manifest.Skills) != 2 || len(manifest.Skills[0].CapabilityBindings) != 1 || len(manifest.Skills[1].CapabilityBindings) != 1 {
+		t.Fatalf("bindings = %+v", manifest.Skills)
+	}
+	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
+		t.Fatalf("merged manifest invalid: %+v", diagnostics)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("merged artifact verify failed: %+v", diagnostics)
+	}
+}
+
+func TestMergeDependenciesIdentityConflictFailsClosed(t *testing.T) {
+	dependencies := []api2.Dependency{
+		{
+			DependencyID: "mas", StablePackageID: "urn:example:mas", Version: "1.6.0",
+			Publisher:       api2.Publisher{ID: "urn:p1", Kind: "owner"},
+			CallableExports: []api2.CallableExportRef{{Kind: "operation", ID: "A", Owner: "o"}},
+			SchemaExports:   []api2.SchemaExportRef{{ID: "urn:a", Dialect: "g4"}},
+		},
+		{
+			DependencyID: "mas", StablePackageID: "urn:example:mas", Version: "1.6.0",
+			Publisher:       api2.Publisher{ID: "urn:p2", Kind: "owner"},
+			CallableExports: []api2.CallableExportRef{{Kind: "operation", ID: "B", Owner: "o"}},
+			SchemaExports:   []api2.SchemaExportRef{{ID: "urn:b", Dialect: "g4"}},
+		},
+	}
+	_, diagnostics := mergeDependencies(dependencies)
+	if !containsCode(diagnostics, "DEPENDENCY_ID_MISMATCH") {
+		t.Fatalf("identity conflict accepted: %+v", diagnostics)
+	}
+}
+
+func TestMergeDependenciesUnionsExports(t *testing.T) {
+	dependencies := []api2.Dependency{
+		{
+			DependencyID: "mas", StablePackageID: "urn:example:mas", Version: "1.6.0",
+			Publisher:       api2.Publisher{ID: "urn:p", Kind: "owner"},
+			CallableExports: []api2.CallableExportRef{{Kind: "operation", ID: "B", Owner: "o"}},
+			SchemaExports:   []api2.SchemaExportRef{{ID: "urn:b", Dialect: "g4"}},
+		},
+		{
+			DependencyID: "mas", StablePackageID: "urn:example:mas", Version: "1.6.0",
+			Publisher:       api2.Publisher{ID: "urn:p", Kind: "owner"},
+			CallableExports: []api2.CallableExportRef{{Kind: "operation", ID: "A", Owner: "o"}},
+			SchemaExports:   []api2.SchemaExportRef{{ID: "urn:a", Dialect: "g4"}},
+		},
+	}
+	merged, diagnostics := mergeDependencies(dependencies)
+	if len(diagnostics) != 0 {
+		t.Fatalf("merge diagnostics: %+v", diagnostics)
+	}
+	if len(merged) != 1 || len(merged[0].CallableExports) != 2 || len(merged[0].SchemaExports) != 2 {
+		t.Fatalf("merged = %+v", merged)
+	}
+	if merged[0].CallableExports[0].ID != "A" || merged[0].SchemaExports[0].ID != "urn:a" {
+		t.Fatalf("merged exports are not sorted: %+v", merged[0])
+	}
+}
+
+func TestValidateArtifactManifestRejectsBindingOutsideClosure(t *testing.T) {
+	request := buildRequestFromFiles(assurancePackage(capabilityContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": twoOperationProcedure,
+	}))
+	snapshot := testSnapshot(t, "mas", "urn:example:mas", capabilityFixture(), "schemas/in.json", "schemas/out.json")
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	manifest.DependencyClosure[0].CallableExports = nil
+	if !hasAPICode(api2.ValidateArtifactManifest(manifest), "CAPABILITY_BINDING_MISSING") {
+		t.Fatalf("binding without Callable allowlist accepted")
+	}
+
+	manifest, err = api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	manifest.DependencyClosure[0].SchemaExports = nil
+	if !hasAPICode(api2.ValidateArtifactManifest(manifest), "CAPABILITY_SCHEMA_MISMATCH") {
+		t.Fatalf("binding without Schema export accepted")
+	}
+}
+
+func hasAPICode(diagnostics []api2.Diagnostic, code string) bool {
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == code {
+			return true
+		}
+	}
+	return false
+}

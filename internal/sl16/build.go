@@ -41,6 +41,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 	if hasError(checkDiagnostics) {
 		return nil, failedResult(convertDiagnostics(checkDiagnostics))
 	}
+	warnings := warningDiagnostics(convertDiagnostics(checkDiagnostics))
 	snapshots := snapshotsFromRequest(request)
 	artifactFiles := map[string][]byte{}
 	manifest := api2.ArtifactManifest{
@@ -56,12 +57,14 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
 		}
-		bindings, _, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
+		bindings, contexts, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
 		if hasError(linkDiagnostics) {
-			return nil, failedResult(convertDiagnostics(linkDiagnostics))
+			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(linkDiagnostics)...)
+			return nil, failedResult(failure)
 		}
+		warnings = append(warnings, warningDiagnostics(convertDiagnostics(linkDiagnostics))...)
 		manifest.DependencyClosure = append(manifest.DependencyClosure, closureToDependencies(closure)...)
-		skillArtifact, skillFiles, skillDiagnostics := assembleSkill(checked, bindings)
+		skillArtifact, skillFiles, skillDiagnostics := assembleSkill(checked, bindings, contexts)
 		if hasError(skillDiagnostics) {
 			return nil, failedResult(convertDiagnostics(skillDiagnostics))
 		}
@@ -76,7 +79,11 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 			Message: "BuildRequest selected no Assurance Skill",
 		}})
 	}
-	manifest.DependencyClosure = dedupeDependencies(manifest.DependencyClosure)
+	mergedClosure, mergeDiagnostics := mergeDependencies(manifest.DependencyClosure)
+	if apiHasError(mergeDiagnostics) {
+		return nil, failedResult(mergeDiagnostics)
+	}
+	manifest.DependencyClosure = mergedClosure
 	sort.SliceStable(manifest.DependencyClosure, func(i, j int) bool {
 		return manifest.DependencyClosure[i].DependencyID < manifest.DependencyClosure[j].DependencyID
 	})
@@ -93,9 +100,42 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 	artifactFiles["manifest.json"] = manifestBytes
 	return artifactFiles, api2.BuildResult{
 		APIVersion: api2.BuildResultAPIVersion, Success: true,
-		Diagnostics: []api2.Diagnostic{}, DependencyClosure: manifest.DependencyClosure,
+		Diagnostics: dedupeWarnings(warnings), DependencyClosure: manifest.DependencyClosure,
 		OutputFiles: manifest.OutputFiles,
 	}
+}
+
+func warningDiagnostics(diagnostics []api2.Diagnostic) []api2.Diagnostic {
+	result := []api2.Diagnostic{}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity == "warning" {
+			result = append(result, diagnostic)
+		}
+	}
+	return result
+}
+
+func dedupeWarnings(diagnostics []api2.Diagnostic) []api2.Diagnostic {
+	seen := map[string]bool{}
+	result := []api2.Diagnostic{}
+	for _, diagnostic := range diagnostics {
+		key := diagnostic.Code + "\x00" + diagnostic.Path + "\x00" + diagnostic.Message
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, diagnostic)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].Code != result[j].Code {
+			return result[i].Code < result[j].Code
+		}
+		if result[i].Path != result[j].Path {
+			return result[i].Path < result[j].Path
+		}
+		return result[i].Message < result[j].Message
+	})
+	return result
 }
 
 // VerifyArtifact rebuilds the same request and byte-compares every emitted file
@@ -162,7 +202,7 @@ func defaultValidationScope() api2.ValidationScope {
 	}
 }
 
-func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding) (api2.SkillArtifact, map[string][]byte, []Diagnostic) {
+func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts []ContextBinding) (api2.SkillArtifact, map[string][]byte, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	base := "skills/" + checked.Name + "/compiled/"
 	files := map[string][]byte{}
@@ -178,6 +218,16 @@ func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding) (api2.Sk
 			InputSchemaRef: binding.InputSchemaRef, OutputSchemaRef: binding.OutputSchemaRef,
 		})
 	}
+	for _, context := range contexts {
+		artifact.ContextBindings = append(artifact.ContextBindings, api2.ContextBinding{
+			Name: context.Name, DependencyID: context.DependencyID,
+			StablePackageID: context.StablePackageID, SchemaID: context.SchemaID,
+			Dialect: context.Dialect, SchemaPath: context.SchemaPath, Pointer: context.Pointer,
+		})
+	}
+	sort.SliceStable(artifact.ContextBindings, func(i, j int) bool {
+		return artifact.ContextBindings[i].Name < artifact.ContextBindings[j].Name
+	})
 	if checked.Procedure != nil {
 		procedureBytes, err := procedureJSON(checked.Procedure)
 		if err != nil {
@@ -409,17 +459,21 @@ func canonicalJSON(value any) ([]byte, error) {
 func snapshotsFromRequest(request api2.BuildRequest) []Snapshot {
 	snapshots := make([]Snapshot, 0, len(request.ResolvedDependencies))
 	for _, dependency := range request.ResolvedDependencies {
-		files := map[string][]byte{}
-		for _, file := range dependency.Files {
-			files[file.Path] = file.Bytes
-		}
-		snapshots = append(snapshots, Snapshot{
-			Alias: dependency.DependencyID, StablePackageID: dependency.StablePackageID,
-			Version: dependency.Version, Publisher: dependency.Publisher,
-			InterfacePackagePath: dependency.InterfacePackagePath, Files: files,
-		})
+		snapshots = append(snapshots, snapshotFromDependency(dependency))
 	}
 	return snapshots
+}
+
+func snapshotFromDependency(dependency api2.ResolvedDependency) Snapshot {
+	files := map[string][]byte{}
+	for _, file := range dependency.Files {
+		files[file.Path] = file.Bytes
+	}
+	return Snapshot{
+		Alias: dependency.DependencyID, StablePackageID: dependency.StablePackageID,
+		Version: dependency.Version, Publisher: dependency.Publisher,
+		InterfacePackagePath: dependency.InterfacePackagePath, Files: files,
+	}
 }
 
 func closureToDependencies(closure []PackageClosure) []api2.Dependency {
@@ -434,21 +488,100 @@ func closureToDependencies(closure []PackageClosure) []api2.Dependency {
 	return result
 }
 
-// dedupeDependencies keeps one entry per resolved dependency identity when
-// multiple Skills in the same request share it. An identity conflict for the
-// same alias cannot reach Build (BuildRequest rejects duplicate aliases), so
-// the first entry is authoritative.
-func dedupeDependencies(dependencies []api2.Dependency) []api2.Dependency {
-	seen := map[string]bool{}
-	result := make([]api2.Dependency, 0, len(dependencies))
+// mergeDependencies merges the per-Skill closure projections for the same
+// resolved dependency identity. Exports are unioned and sorted; an identity
+// conflict for the same alias, or an export identity conflict, fails the Build.
+func mergeDependencies(dependencies []api2.Dependency) ([]api2.Dependency, []api2.Diagnostic) {
+	diagnostics := []api2.Diagnostic{}
+	merged := []api2.Dependency{}
+	index := map[string]int{}
 	for _, dependency := range dependencies {
-		if seen[dependency.DependencyID] {
+		if position, ok := index[dependency.DependencyID]; ok {
+			existing := &merged[position]
+			if existing.StablePackageID != dependency.StablePackageID ||
+				existing.Version != dependency.Version ||
+				existing.Publisher != dependency.Publisher {
+				diagnostics = append(diagnostics, api2.Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+					Path:    dependency.DependencyID,
+					Message: "the same dependency alias resolved to conflicting identity tuples across Skills",
+				})
+				continue
+			}
+			existing.CallableExports, diagnostics = mergeCallableExports(existing.CallableExports, dependency.CallableExports, diagnostics)
+			existing.SchemaExports, diagnostics = mergeSchemaExports(existing.SchemaExports, dependency.SchemaExports, diagnostics)
 			continue
 		}
-		seen[dependency.DependencyID] = true
-		result = append(result, dependency)
+		index[dependency.DependencyID] = len(merged)
+		merged = append(merged, api2.Dependency{
+			DependencyID: dependency.DependencyID, StablePackageID: dependency.StablePackageID,
+			Version: dependency.Version, Publisher: dependency.Publisher,
+			CallableExports: append([]api2.CallableExportRef{}, dependency.CallableExports...),
+			SchemaExports:   append([]api2.SchemaExportRef{}, dependency.SchemaExports...),
+		})
 	}
-	return result
+	for position := range merged {
+		sort.SliceStable(merged[position].CallableExports, func(i, j int) bool {
+			left, right := merged[position].CallableExports[i], merged[position].CallableExports[j]
+			if left.Kind != right.Kind {
+				return left.Kind < right.Kind
+			}
+			return left.ID < right.ID
+		})
+		sort.SliceStable(merged[position].SchemaExports, func(i, j int) bool {
+			return merged[position].SchemaExports[i].ID < merged[position].SchemaExports[j].ID
+		})
+	}
+	return merged, diagnostics
+}
+
+func mergeCallableExports(existing, incoming []api2.CallableExportRef, diagnostics []api2.Diagnostic) ([]api2.CallableExportRef, []api2.Diagnostic) {
+	byKey := map[string]api2.CallableExportRef{}
+	for _, export := range existing {
+		byKey[export.Kind+"\x00"+export.ID] = export
+	}
+	for _, export := range incoming {
+		key := export.Kind + "\x00" + export.ID
+		if previous, ok := byKey[key]; ok {
+			if previous.Owner != export.Owner {
+				diagnostics = append(diagnostics, api2.Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_OWNER_MISMATCH",
+					Path: export.ID, Message: "the same Callable export has conflicting owners across Skills",
+				})
+			}
+			continue
+		}
+		byKey[key] = export
+	}
+	result := make([]api2.CallableExportRef, 0, len(byKey))
+	for _, export := range byKey {
+		result = append(result, export)
+	}
+	return result, diagnostics
+}
+
+func mergeSchemaExports(existing, incoming []api2.SchemaExportRef, diagnostics []api2.Diagnostic) ([]api2.SchemaExportRef, []api2.Diagnostic) {
+	byID := map[string]api2.SchemaExportRef{}
+	for _, export := range existing {
+		byID[export.ID] = export
+	}
+	for _, export := range incoming {
+		if previous, ok := byID[export.ID]; ok {
+			if previous.Dialect != export.Dialect {
+				diagnostics = append(diagnostics, api2.Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
+					Path: export.ID, Message: "the same Schema export has conflicting dialects across Skills",
+				})
+			}
+			continue
+		}
+		byID[export.ID] = export
+	}
+	result := make([]api2.SchemaExportRef, 0, len(byID))
+	for _, export := range byID {
+		result = append(result, export)
+	}
+	return result, diagnostics
 }
 
 func roleForPath(path string) string {

@@ -28,6 +28,7 @@ type ContextBinding struct {
 	SchemaID        string
 	Dialect         string
 	SchemaPath      string
+	Pointer         string
 }
 
 func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBinding, map[string]map[string]bool, []Diagnostic) {
@@ -95,11 +96,23 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 				"Context Schema export file is absent from the snapshot: "+export.Path))
 			continue
 		}
+		index := newSnapshotSchemaIndex(candidate.snapshot, candidate.manifest.Exports)
+		root, problem := index.exportedRoot(export.Path, export.Pointer)
+		if problem != "" {
+			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", context, candidate.snapshot.InterfacePackagePath, problem))
+			continue
+		}
+		if rootID := annotation(root, "$id"); rootID != "" && rootID != context.SchemaID {
+			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", context, candidate.snapshot.InterfacePackagePath,
+				"Context Schema export id does not match the selected Schema root $id: "+context.SchemaID+" != "+rootID))
+			continue
+		}
 		schemaIDs[context.SchemaID] = true
 		bindings = append(bindings, ContextBinding{
 			Name: context.Name, DependencyID: context.Alias,
 			StablePackageID: candidate.snapshot.StablePackageID,
-			SchemaID:        context.SchemaID, Dialect: export.Dialect, SchemaPath: export.Path,
+			SchemaID:        context.SchemaID, Dialect: export.Dialect,
+			SchemaPath: export.Path, Pointer: export.Pointer,
 		})
 	}
 
@@ -110,10 +123,10 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 		index, ok := indexes[binding.DependencyID]
 		if !ok {
 			candidate := byAlias[binding.DependencyID]
-			index = newSnapshotSchemaIndex(candidate.snapshot)
+			index = newSnapshotSchemaIndex(candidate.snapshot, candidate.manifest.Exports)
 			indexes[binding.DependencyID] = index
 		}
-		closure, problem := index.schemaClosure(binding.SchemaPath)
+		closure, problem := index.schemaClosure(binding.SchemaPath, binding.Pointer, binding.SchemaID)
 		if problem != "" {
 			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", contextForName(skill, binding.Name), candidatePath(byAlias, binding.DependencyID), problem))
 			continue
@@ -142,7 +155,7 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 		index, ok := indexes[binding.DependencyID]
 		if !ok {
 			candidate := byAlias[binding.DependencyID]
-			index = newSnapshotSchemaIndex(candidate.snapshot)
+			index = newSnapshotSchemaIndex(candidate.snapshot, candidate.manifest.Exports)
 			indexes[binding.DependencyID] = index
 		}
 		if problem := validateContextSourcePath(index, binding, rest); problem != "" {
@@ -217,9 +230,9 @@ func schemaExport(manifest api2.InterfacePackage, schemaID string) (api2.Export,
 // Schema. Local $refs are followed inside the same immutable snapshot; an
 // unresolved reference, a non-object hop or a missing property fails closed.
 func validateContextSourcePath(index *snapshotSchemaIndex, binding ContextBinding, rest string) string {
-	root, ok := index.rootByPath(binding.SchemaPath)
-	if !ok {
-		return "Context Schema export cannot be parsed: " + binding.SchemaPath
+	root, problem := index.exportedRoot(binding.SchemaPath, binding.Pointer)
+	if problem != "" {
+		return problem
 	}
 	node, currentPath := root, binding.SchemaPath
 	if rest == "" {
@@ -229,10 +242,10 @@ func validateContextSourcePath(index *snapshotSchemaIndex, binding ContextBindin
 		if segment == "" || strings.ContainsAny(segment, "[]()") || !celIdentifier.MatchString(segment) {
 			return "Context SourcePath segment is not a CEL field identifier: " + segment
 		}
-		var problem string
-		node, currentPath, problem = index.deref(node, currentPath)
-		if problem != "" {
-			return problem
+		var derefProblem string
+		node, currentPath, derefProblem = index.deref(node, currentPath)
+		if derefProblem != "" {
+			return derefProblem
 		}
 		properties := child(node, "properties")
 		next := child(properties, segment)
@@ -245,16 +258,37 @@ func validateContextSourcePath(index *snapshotSchemaIndex, binding ContextBindin
 }
 
 type snapshotSchemaIndex struct {
-	roots    map[string]*yaml.Node
-	byID     map[string]*yaml.Node
-	idPath   map[string]string
-	parseErr map[string]string
+	roots            map[string]*yaml.Node
+	byID             map[string]*yaml.Node
+	idPath           map[string]string
+	wholeFileIDs     map[string]string
+	pointerExportIDs map[string]map[string]string
+	parseErr         map[string]string
 }
 
-func newSnapshotSchemaIndex(snapshot Snapshot) *snapshotSchemaIndex {
+func newSnapshotSchemaIndex(snapshot Snapshot, exports []api2.Export) *snapshotSchemaIndex {
 	index := &snapshotSchemaIndex{
-		roots: map[string]*yaml.Node{},
-		byID:  map[string]*yaml.Node{}, idPath: map[string]string{}, parseErr: map[string]string{},
+		roots:            map[string]*yaml.Node{},
+		byID:             map[string]*yaml.Node{},
+		idPath:           map[string]string{},
+		wholeFileIDs:     map[string]string{},
+		pointerExportIDs: map[string]map[string]string{},
+		parseErr:         map[string]string{},
+	}
+	for _, export := range exports {
+		if export.Kind != "schema" || export.Path == "" {
+			continue
+		}
+		if export.Pointer == "" || export.Pointer == "#" {
+			index.wholeFileIDs[export.Path] = export.ID
+			continue
+		}
+		if strings.HasPrefix(export.Pointer, "#/") {
+			if index.pointerExportIDs[export.Path] == nil {
+				index.pointerExportIDs[export.Path] = map[string]string{}
+			}
+			index.pointerExportIDs[export.Path][export.Pointer] = export.ID
+		}
 	}
 	paths := make([]string, 0, len(snapshot.Files))
 	for path := range snapshot.Files {
@@ -288,15 +322,48 @@ func (i *snapshotSchemaIndex) rootByPath(path string) (*yaml.Node, bool) {
 	return root, ok
 }
 
+// exportedRoot applies the manifest Schema export Pointer (RFC 6901) and
+// returns the exact root node selected by that export. An unsupported or
+// dangling Pointer is rejected instead of silently falling back to the file
+// root.
+func (i *snapshotSchemaIndex) exportedRoot(path, pointer string) (*yaml.Node, string) {
+	root, ok := i.rootByPath(path)
+	if !ok {
+		return nil, "Context Schema export cannot be parsed: " + path
+	}
+	if pointer == "" || pointer == "#" {
+		return root, ""
+	}
+	if !strings.HasPrefix(pointer, "#/") {
+		return nil, "Context Schema export pointer must be a JSON Pointer fragment: " + pointer
+	}
+	target, problem := jsonPointer(root, strings.TrimPrefix(pointer, "#/"))
+	if problem != "" {
+		return nil, problem
+	}
+	return target, ""
+}
+
 // schemaClosure collects the exported Schema ids reachable from one Context
 // Schema export. $ref edges are followed inside the immutable snapshot; an
 // unresolved reference or a cycle fails the Context closed instead of producing
 // a partial Schema dependency closure.
-func (i *snapshotSchemaIndex) schemaClosure(rootPath string) (map[string]bool, string) {
-	result := map[string]bool{}
+func (i *snapshotSchemaIndex) schemaClosure(rootPath, pointer, exportID string) (map[string]bool, string) {
+	result := map[string]bool{exportID: true}
+	root, problem := i.exportedRoot(rootPath, pointer)
+	if problem != "" {
+		return nil, problem
+	}
 	visiting := map[*yaml.Node]bool{}
 	var walk func(node *yaml.Node, currentPath string) string
 	walk = func(node *yaml.Node, currentPath string) string {
+		if refNode := child(unalias(node), "$ref"); refNode != nil {
+			if reference, ok := scalarString(refNode); ok && strings.HasPrefix(reference, "#/") {
+				if id := i.pointerExportIDs[currentPath][reference]; id != "" {
+					result[id] = true
+				}
+			}
+		}
 		resolved, resolvedPath, problem := i.deref(node, currentPath)
 		if problem != "" {
 			return problem
@@ -307,6 +374,9 @@ func (i *snapshotSchemaIndex) schemaClosure(rootPath string) (map[string]bool, s
 		visiting[resolved] = true
 		defer delete(visiting, resolved)
 		if id := annotation(resolved, "$id"); id != "" {
+			result[id] = true
+		}
+		if id := i.wholeFileIDs[resolvedPath]; id != "" {
 			result[id] = true
 		}
 		properties := child(resolved, "properties")
@@ -348,7 +418,7 @@ func (i *snapshotSchemaIndex) schemaClosure(rootPath string) (map[string]bool, s
 		}
 		return ""
 	}
-	if problem := walk(i.roots[rootPath], rootPath); problem != "" {
+	if problem := walk(root, rootPath); problem != "" {
 		return nil, problem
 	}
 	return result, ""
@@ -404,17 +474,14 @@ func (i *snapshotSchemaIndex) resolveTarget(fromPath, reference string) (*yaml.N
 	if root, ok := i.byID[reference]; ok {
 		return root, i.idPath[reference], ""
 	}
-	trimmed := strings.TrimSuffix(reference, "#")
-	base := ""
-	if index := strings.LastIndex(fromPath, "/"); index >= 0 {
-		base = fromPath[:index+1]
+	candidates, err := referenceCandidates(fromPath, "", reference)
+	if err != nil {
+		return nil, "", "Context Schema reference is not a package-local relative path: " + reference
 	}
-	candidate := base + trimmed
-	for strings.Contains(candidate, "/../") {
-		candidate = strings.Replace(candidate, "/../", "/", 1)
-	}
-	if root, ok := i.roots[candidate]; ok {
-		return root, candidate, ""
+	for _, candidate := range candidates {
+		if root, ok := i.roots[candidate]; ok {
+			return root, candidate, ""
+		}
 	}
 	return nil, "", "Context Schema reference does not resolve inside the snapshot: " + reference
 }

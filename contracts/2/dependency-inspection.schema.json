@@ -215,6 +215,9 @@
               },
               "callableExports": {
                 "maxItems": 0
+              },
+              "schemaExports": {
+                "minItems": 1
               }
             }
           }

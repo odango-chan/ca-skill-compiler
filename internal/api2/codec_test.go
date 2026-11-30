@@ -238,3 +238,64 @@ func hasCode(diagnostics []Diagnostic, code string) bool {
 	}
 	return false
 }
+
+func TestValidateInterfacePackageSchemaOnlyInvariants(t *testing.T) {
+	base := func(exports string, files string) InterfacePackage {
+		raw := `{"apiVersion":"` + InterfacePackageAPIVersion + `","packageId":"urn:example:host","version":"2.0.0","languageTarget":"` + LanguageTarget + `","publisher":{"id":"urn:example:host","kind":"host-context"},"dependencies":[],"exports":[` + exports + `],"files":[` + files + `]}`
+		pkg, err := DecodeInterfacePackageJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("decode package: %v", err)
+		}
+		return pkg
+	}
+	validSchema := `{"kind":"schema","id":"urn:ctx","owner":"host","dialect":"g4","path":"subject.json"}`
+	evidence := `{"kind":"evidenceGuarantee","id":"urn:ev","owner":"host","path":"evidence.json"}`
+
+	if diagnostics := ValidateInterfacePackage(base(validSchema, `{"path":"subject.json"}`)); len(diagnostics) != 0 {
+		t.Fatalf("valid schema-only package rejected: %+v", diagnostics)
+	}
+	if !hasCode(ValidateInterfacePackage(base("", `{"path":"manifest.json"}`)), "EXPORT_INVALID") {
+		t.Fatal("empty exports accepted")
+	}
+	if !hasCode(ValidateInterfacePackage(base(evidence, `{"path":"evidence.json"}`)), "EXPORT_INVALID") {
+		t.Fatal("evidence-only package accepted")
+	}
+	if !hasCode(ValidateInterfacePackage(base(validSchema+","+evidence, `{"path":"subject.json"},{"path":"evidence.json"}`)), "EXPORT_INVALID") {
+		t.Fatal("schema plus evidence accepted as schema-only")
+	}
+	pkg := base(validSchema, `{"path":"subject.json"}`)
+	pkg.Files = nil
+	if !hasCode(ValidateInterfacePackage(pkg), "REQUIRED_FIELD_MISSING") {
+		t.Fatal("empty files accepted")
+	}
+}
+
+func TestDecodeRequiredArrayFields(t *testing.T) {
+	requestMissingFiles := `{"apiVersion":"` + BuildRequestAPIVersion + `","languageTarget":"` + LanguageTarget + `","resolvedDependencies":[]}`
+	if _, err := DecodeBuildRequestJSON([]byte(requestMissingFiles)); err == nil {
+		t.Fatal("BuildRequest without files decoded")
+	}
+	requestMissingDependencies := `{"apiVersion":"` + BuildRequestAPIVersion + `","languageTarget":"` + LanguageTarget + `","files":[]}`
+	if _, err := DecodeBuildRequestJSON([]byte(requestMissingDependencies)); err == nil {
+		t.Fatal("BuildRequest without resolvedDependencies decoded")
+	}
+	resultMissingClosure := `{"apiVersion":"` + BuildResultAPIVersion + `","success":false,"diagnostics":[],"outputFiles":[]}`
+	if _, err := DecodeBuildResultJSON([]byte(resultMissingClosure)); err == nil {
+		t.Fatal("BuildResult without dependencyClosure decoded")
+	}
+	inspectionMissingSchemas := `{"apiVersion":"` + DependencyInspectionAPIVersion + `","diagnostics":[],"dependencies":[],"capabilities":[],"callables":[]}`
+	if _, err := DecodeDependencyInspectionJSON([]byte(inspectionMissingSchemas)); err == nil {
+		t.Fatal("DependencyInspection without schemas decoded")
+	}
+}
+
+func TestFailedBuildResultRejectsDependencyClosure(t *testing.T) {
+	failed := `{"apiVersion":"` + BuildResultAPIVersion + `","success":false,"diagnostics":[{"severity":"error","phase":"C_STATIC","code":"CEL_INVALID","path":"skills/demo/assurance/contract.yaml","message":"x"}],"dependencyClosure":[{"dependencyId":"mas","stablePackageId":"urn:example:mas","version":"1.6.0","publisher":{"id":"urn:p","kind":"owner"},"callableExports":[],"schemaExports":[]}],"outputFiles":[]}`
+	result, err := DecodeBuildResultJSON([]byte(failed))
+	if err != nil {
+		t.Fatalf("decode failed result: %v", err)
+	}
+	if !hasCode(ValidateBuildResult(result), "PARTIAL_OUTPUT_ON_FAILURE") {
+		t.Fatal("failed result with dependency closure accepted")
+	}
+}
