@@ -73,6 +73,15 @@
 | 重复构建确定性 | PASS（逐文件字节比较） |
 | 全部必需 AC 真实证据 | 未满足 |
 
+## 5.1 nullable lowering 的设计阻塞（需 Next 裁决）
+
+EC02 §3.5 要求 `[T, "null"]` 用 wrapper message 的 oneof 区分 Value 与 Explicit Null，但没有冻结 `is_null` 分支的 wire 类型（布尔标记、`google.protobuf.NullValue` 枚举、还是空消息），也没有冻结 `input.x == null` / `!= null` 的 lowering 规则与 DescriptorSet 形状。Compiler 不得自行发明该 wire 契约（否则会与 Python Runtime / Host 不兼容），因此在 Next 冻结前：
+
+- nullable 字段的任何非 `has()` 读取按 `CEL_INVALID` fail-closed；
+- AC-013-02 保持 **PARTIAL**，G0-013 只记结果层面符合，不记 PASS。
+
+建议 Next 在 SR-013 / EC02 中冻结：`is_null` 的分支类型、`== null`/`!= null` 的规范 lowering、以及 DescriptorSet 是否包含 wrapper message。此问题需 ChatGPT/GPT-6 复评。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE。
