@@ -484,8 +484,8 @@ func ValidateInterfacePackage(pkg InterfacePackage) []Diagnostic {
 			if export.Path == "" || !files[export.Path] {
 				diagnostics = append(diagnostics, invalid("EXPORT_SCHEMA_FILE_MISSING", export.ID, "schema export path is not declared in files"))
 			}
-			if export.Pointer != "" && export.Pointer != "#" && !strings.HasPrefix(export.Pointer, "#/") {
-				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema pointer must be a JSON Pointer fragment"))
+			if !validJSONPointerFragment(export.Pointer) {
+				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema pointer must be a well-formed RFC 6901 JSON Pointer fragment"))
 			}
 			if len(export.Callables) != 0 || export.CallableKind != "" || export.Effect != "" {
 				diagnostics = append(diagnostics, invalid("EXPORT_INVALID", export.ID, "schema export carries fields of another kind"))
@@ -556,12 +556,41 @@ func findCallableExport(exports []CallableExportRef, id string) (CallableExportR
 }
 
 func hasSchemaExport(exports []SchemaExportRef, id string) bool {
+	_, ok := findSchemaExport(exports, id)
+	return ok
+}
+
+func findSchemaExport(exports []SchemaExportRef, id string) (SchemaExportRef, bool) {
 	for _, export := range exports {
 		if export.ID == id {
-			return true
+			return export, true
 		}
 	}
-	return false
+	return SchemaExportRef{}, false
+}
+
+// validJSONPointerFragment accepts the empty fragment, "#", or a "#/" JSON
+// Pointer whose "~" escapes are exactly "~0" and "~1". An invalid escape is
+// rejected instead of being decoded approximately.
+func validJSONPointerFragment(pointer string) bool {
+	if pointer == "" || pointer == "#" {
+		return true
+	}
+	if !strings.HasPrefix(pointer, "#/") {
+		return false
+	}
+	for _, token := range strings.Split(strings.TrimPrefix(pointer, "#/"), "/") {
+		for index := 0; index < len(token); index++ {
+			if token[index] != '~' {
+				continue
+			}
+			if index+1 >= len(token) || (token[index+1] != '0' && token[index+1] != '1') {
+				return false
+			}
+			index++
+		}
+	}
+	return true
 }
 
 // ValidateArtifactManifest enforces the /2 manifest closure.
@@ -690,6 +719,7 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			}
 		}
 		contextNames := map[string]bool{}
+		contextSchemaIDs := map[string]bool{}
 		for _, binding := range skill.ContextBindings {
 			if binding.Name == "" || binding.DependencyID == "" || binding.SchemaID == "" || !isURI(binding.StablePackageID) {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", skill.Name, "context binding identity is incomplete"))
@@ -698,14 +728,20 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "duplicate Context binding"))
 			}
 			contextNames[binding.Name] = true
+			if binding.SchemaID != "" {
+				if contextSchemaIDs[binding.SchemaID] {
+					diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.SchemaID, "the same Context Schema is bound to more than one Context name"))
+				}
+				contextSchemaIDs[binding.SchemaID] = true
+			}
 			if binding.Dialect != "g4" && binding.Dialect != "openapi-3.0" {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dialect is invalid"))
 			}
 			if err := ValidatePath(binding.SchemaPath); err != nil {
 				diagnostics = append(diagnostics, invalid("PATH_INVALID", binding.SchemaPath, "context binding Schema path is invalid"))
 			}
-			if binding.Pointer != "" && binding.Pointer != "#" && !strings.HasPrefix(binding.Pointer, "#/") {
-				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding pointer must be a JSON Pointer fragment"))
+			if !validJSONPointerFragment(binding.Pointer) {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding pointer must be a well-formed RFC 6901 JSON Pointer fragment"))
 			}
 			dependency, ok := closureByID[binding.DependencyID]
 			if !ok {
@@ -715,8 +751,11 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			if dependency.StablePackageID != binding.StablePackageID {
 				diagnostics = append(diagnostics, invalid("DEPENDENCY_ID_MISMATCH", binding.Name, "context binding stable package id disagrees with dependencyClosure"))
 			}
-			if !hasSchemaExport(dependency.SchemaExports, binding.SchemaID) {
+			export, ok := findSchemaExport(dependency.SchemaExports, binding.SchemaID)
+			if !ok {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.SchemaID, "context binding Schema id is absent from dependencyClosure"))
+			} else if export.Dialect != binding.Dialect {
+				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dialect disagrees with dependencyClosure"))
 			}
 		}
 		if skill.RequestSchema != nil {

@@ -16,7 +16,7 @@ nodes:
 
 const validObservationProcedure = `start: n1
 inputs:
-  a: context.user
+  a: context.user.supi
 nodes:
   n1:
     observation:
@@ -42,6 +42,7 @@ func TestParseProcedureStructural(t *testing.T) {
 		{"empty predicate stage", "start: n1\nnodes:\n  n1:\n    precondition:\n      predicates: []\n", "PREDICATE_GROUP_INVALID"},
 		{"route target non string", "start: n1\nnodes:\n  n1:\n    observation:\n      capability: cap.echo\n      arguments: {}\n      routes:\n        SUCCEEDED: [bad]\n", "ROUTE_INVALID"},
 		{"input source not context", "start: n1\ninputs:\n  a: inputs.value\nnodes:\n  n1:\n    observation:\n      capability: cap.echo\n      arguments: {}\n", "PROCEDURE_SHAPE_INVALID"},
+		{"input source whole context", "start: n1\ninputs:\n  a: context.user\nnodes:\n  n1:\n    observation:\n      capability: cap.echo\n      arguments: {}\n", "PROCEDURE_SHAPE_INVALID"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,7 +85,7 @@ func TestParsePredicatesStructural(t *testing.T) {
 	valid := `predicates:
   p:
     parameters:
-      - string: requestType
+      - requestType: string
     evidence:
       requires:
         subject:
@@ -107,7 +108,7 @@ func TestParsePredicatesStructural(t *testing.T) {
 	badEvaluator := `predicates:
   p:
     parameters:
-      - string: x
+      - x: string
     evaluator:
       type: cel
       expression: "true"
@@ -120,8 +121,8 @@ func TestParsePredicatesStructural(t *testing.T) {
 	twoKeyParameter := `predicates:
   p:
     parameters:
-      - string: x
-        int: y
+      - x: string
+        y: int
     evaluator:
       type: cel
       expression: "true"

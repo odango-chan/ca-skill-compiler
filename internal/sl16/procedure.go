@@ -477,14 +477,22 @@ func parsePredicateDefinition(path, id string, node *yaml.Node) (*PredicateDef, 
 			for _, parameterNode := range value.Content {
 				entries := mappingEntries(parameterNode)
 				if len(entries) != 1 {
-					diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "each parameter must be a single type: name entry"))
+					diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "each parameter must be a single name: type entry"))
 					continue
 				}
-				parameterType, typeOK := scalarString(entries[0][0])
-				name, nameOK := scalarString(entries[0][1])
+				// CA-SL 1.6.0 §6.1 / §8.1: ParameterDeclaration is
+				// map(ParameterName: PrimitiveType | SchemaReference), i.e. the
+				// parameter name is the key and the type is the value.
+				name, nameOK := scalarString(entries[0][0])
+				parameterType, typeOK := scalarString(entries[0][1])
 				if !nameOK || !typeOK {
 					diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "parameter name and type must be non-empty strings"))
 					continue
+				}
+				for _, existing := range definition.Params {
+					if existing.Name == name {
+						diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "duplicate Predicate parameter name: "+name))
+					}
 				}
 				definition.Params = append(definition.Params, Parameter{Name: name, Type: parameterType, Ref: Ref{Node: parameterNode, Path: path, Line: parameterNode.Line, Column: parameterNode.Column}})
 			}

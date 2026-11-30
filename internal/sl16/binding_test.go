@@ -41,7 +41,10 @@ func testSnapshot(t *testing.T, alias, packageID string, exports []api2.Export, 
 	t.Helper()
 	files := map[string][]byte{"manifest.json": testInterfaceManifest(t, packageID, exports, schemaFiles...)}
 	for _, name := range schemaFiles {
-		files[name] = []byte("{}")
+		// A real Publisher Schema has an explicit JSON Schema type; an empty
+		// document would leave argument typing undefined and is rejected by the
+		// argument pass.
+		files[name] = []byte(`{"type":"object","properties":{},"additionalProperties":true}`)
 	}
 	return Snapshot{
 		Alias: alias, StablePackageID: packageID, Version: "1.6.0",

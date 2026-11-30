@@ -66,7 +66,8 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		manifest.DependencyClosure = append(manifest.DependencyClosure, closureToDependencies(closure)...)
 		skillArtifact, skillFiles, skillDiagnostics := assembleSkill(checked, bindings, contexts)
 		if hasError(skillDiagnostics) {
-			return nil, failedResult(convertDiagnostics(skillDiagnostics))
+			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(skillDiagnostics)...)
+			return nil, failedResult(failure)
 		}
 		manifest.Skills = append(manifest.Skills, skillArtifact)
 		for path, data := range skillFiles {
@@ -193,11 +194,16 @@ func defaultValidationScope() api2.ValidationScope {
 			"ca-sl-1.6.0.g4-request-schema",
 			"ca-sl-1.6.0.cel-when",
 			"ca-sl-1.6.0.capability-binding",
+			"ca-sl-1.6.0.context-binding",
+			"ca-sl-1.6.0.procedure-arguments",
+			"ca-sl-1.6.0.predicate-signature",
 		},
 		NotValidated: []string{
 			"runtime-selection",
 			"provider-package-consumption",
 			"production-qualification",
+			"script-registry-binding",
+			"dependency-schema-keyword-validation",
 		},
 	}
 }

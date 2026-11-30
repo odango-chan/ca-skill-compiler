@@ -111,6 +111,12 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 			markUsed(usedSchemas, dependencyID, schemaID)
 		}
 	}
+	// Argument and Predicate-signature semantics need the linked Callable
+	// Input/Output Schemas and the resolved Context bindings, so they run here
+	// rather than in the package-independent Check pass.
+	if !hasError(diagnostics) {
+		diagnostics = append(diagnostics, validateProcedureArguments(skill, resolved, bindings, contexts)...)
+	}
 	return bindings, contexts, closureProjection(resolved, usedCallables, usedSchemas), sortedDiagnostics(diagnostics)
 }
 
@@ -221,7 +227,35 @@ func decodeSnapshot(snapshot Snapshot) (resolvedSnapshot, []Diagnostic) {
 		})
 	}
 	diagnostics = append(diagnostics, manifestFilesPresent(manifest, snapshot)...)
+	diagnostics = append(diagnostics, unexpectedSnapshotFiles(manifest, snapshot)...)
 	return resolvedSnapshot{snapshot: snapshot, manifest: &manifest}, diagnostics
+}
+
+func allowedSnapshotFiles(manifest api2.InterfacePackage, interfacePackagePath string) map[string]bool {
+	allowed := map[string]bool{interfacePackagePath: true}
+	for _, file := range manifest.Files {
+		allowed[file.Path] = true
+	}
+	return allowed
+}
+
+// unexpectedSnapshotFiles enforces the Publisher file closure: the immutable
+// snapshot may carry the manifest and files declared by manifest.files[], but
+// no other file. An undeclared file could otherwise be reached by $ref while
+// remaining unreproducible from the formal Package.
+func unexpectedSnapshotFiles(manifest api2.InterfacePackage, snapshot Snapshot) []Diagnostic {
+	diagnostics := []Diagnostic{}
+	allowed := allowedSnapshotFiles(manifest, snapshot.InterfacePackagePath)
+	for path := range snapshot.Files {
+		if !allowed[path] {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_FILE_UNEXPECTED",
+				Path:    snapshot.InterfacePackagePath,
+				Message: "dependency snapshot carries a file that the Interface Package does not declare: " + path,
+			})
+		}
+	}
+	return diagnostics
 }
 
 func manifestFilesPresent(manifest api2.InterfacePackage, snapshot Snapshot) []Diagnostic {

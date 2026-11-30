@@ -12,6 +12,7 @@ import "sort"
 // CheckedSkill is one fully checked Assurance Skill.
 type CheckedSkill struct {
 	Name          string
+	Files         map[string][]byte
 	Contract      *Contract
 	Procedure     *Procedure
 	Predicates    *PredicateSet
@@ -39,7 +40,7 @@ func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
 			continue
 		}
 		checked := &CheckedSkill{
-			Name: skill.Name, Contract: skill.Contract,
+			Name: skill.Name, Files: skill.Files, Contract: skill.Contract,
 			Procedure: skill.Procedure, Predicates: skill.Predicates,
 		}
 		result.Skills = append(result.Skills, checked)

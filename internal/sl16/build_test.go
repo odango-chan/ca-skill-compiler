@@ -209,3 +209,25 @@ func TestBuildSuccessKeepsWarningDiagnostics(t *testing.T) {
 		t.Fatalf("manifest closure = %+v", manifest.DependencyClosure)
 	}
 }
+
+func TestBuildAssemblyFailureKeepsEarlierWarnings(t *testing.T) {
+	procedure := "start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments:\n        value: .inf\n      routes:\n        SUCCEEDED: SUCCEEDED\n"
+	files := assurancePackage("{}", map[string]string{"skills/demo/assurance/procedure.yaml": procedure})
+	request := buildRequestFromFiles(files)
+	snapshot := testSnapshot(t, "mas", "urn:example:mas", []api2.Export{
+		{Kind: "schema", ID: "urn:unused", Owner: "o", Dialect: "g4", Path: "schemas/unused.json"},
+	}, "schemas/unused.json")
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if result.Success || len(artifact) != 0 {
+		t.Fatalf("assembly failure produced an artifact: %+v", result)
+	}
+	if !containsCode(result.Diagnostics, "UNUSED_DEPENDENCY") || !containsCode(result.Diagnostics, "ARTIFACT_ASSEMBLY_INVALID") {
+		t.Fatalf("failure diagnostics dropped the earlier warning: %+v", result.Diagnostics)
+	}
+}

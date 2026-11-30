@@ -631,3 +631,37 @@ nodes:
 		t.Fatalf("pointer ref export IDs missing: %+v", closure[0].SchemaExports)
 	}
 }
+
+func TestContextRefCannotUseUndeclaredSnapshotFile(t *testing.T) {
+	subject := `{
+  "$id": "urn:connectionagent:ca:context:subject:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {"ue": {"$ref": "hidden.schema.json"}}
+}`
+	hidden := `{
+  "$id": "urn:connectionagent:ca:context:ue:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {"supi": {"type": "string"}}
+}`
+	procedure := `start: n1
+inputs:
+  supi: context.subject.ue.supi
+nodes:
+  n1:
+    operation:
+      script: transform
+      arguments: {}
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	skill := contextSkill(t, contextContract, procedure, nil)
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": subject}, hostContextExports())
+	snapshot.Files["hidden.schema.json"] = []byte(hidden)
+	_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if !codes(diagnostics)["DEPENDENCY_FILE_UNEXPECTED"] {
+		t.Fatalf("undeclared snapshot file was reachable by $ref: %+v", diagnostics)
+	}
+}
