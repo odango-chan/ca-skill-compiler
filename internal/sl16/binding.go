@@ -1,0 +1,313 @@
+package sl16
+
+// Capability -> Callable static linking against Publisher Interface Packages.
+//
+// The author source only names Capability ids. The Compiler resolves each use
+// point inside the Skill's explicit dependency closure, requires exactly one
+// Capability export and exactly one Callable membership, and emits the internal
+// binding. Callable ids and Provider backend ids never reach the author source.
+
+import (
+	"sort"
+
+	"github.com/odango-chan/ca-skill-compiler/internal/api2"
+)
+
+// Snapshot is one caller-resolved immutable Interface Package snapshot.
+type Snapshot struct {
+	Alias                string
+	StablePackageID      string
+	Version              string
+	Publisher            api2.Publisher
+	InterfacePackagePath string
+	Files                map[string][]byte
+}
+
+// CapabilityBinding is the unique internal Capability to Callable mapping.
+type CapabilityBinding struct {
+	CapabilityID    string
+	DependencyID    string
+	StablePackageID string
+	Owner           string
+	CallableID      string
+	Kind            string
+	Effect          string
+	InputSchemaRef  string
+	OutputSchemaRef string
+}
+
+// PackageClosure is one resolved dependency in the closure projection.
+type PackageClosure struct {
+	Alias           string
+	StablePackageID string
+	Version         string
+	Publisher       api2.Publisher
+	CallableExports []api2.CallableExportRef
+	SchemaExports   []api2.SchemaExportRef
+	SchemaOnly      bool
+}
+
+type resolvedSnapshot struct {
+	snapshot Snapshot
+	manifest *api2.InterfacePackage
+}
+
+type capabilityUse struct {
+	id   string
+	kind string
+}
+
+// LinkCapabilities resolves every Procedure Capability use to one Callable.
+func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []PackageClosure, []Diagnostic) {
+	diagnostics := []Diagnostic{}
+	if skill == nil || skill.Contract == nil {
+		return nil, nil, diagnostics
+	}
+	resolved, resolveDiagnostics := resolveSnapshots(skill, snapshots)
+	diagnostics = append(diagnostics, resolveDiagnostics...)
+
+	uses := []capabilityUse{}
+	if skill.Procedure != nil {
+		for _, node := range skill.Procedure.Nodes {
+			if node.Operation != nil && node.Operation.Capability != "" {
+				uses = append(uses, capabilityUse{id: node.Operation.Capability, kind: "operation"})
+			}
+			if node.Observation != nil && node.Observation.Capability != "" {
+				uses = append(uses, capabilityUse{id: node.Observation.Capability, kind: "observation"})
+			}
+		}
+	}
+	sort.SliceStable(uses, func(i, j int) bool { return uses[i].id < uses[j].id })
+
+	bindings := []CapabilityBinding{}
+	bound := map[string]bool{}
+	for _, use := range uses {
+		if bound[use.id] {
+			continue
+		}
+		bound[use.id] = true
+		binding, problem, ok := resolveCapability(use, resolved, skill.Contract.Path)
+		if problem != nil {
+			diagnostics = append(diagnostics, *problem)
+			continue
+		}
+		if ok {
+			bindings = append(bindings, binding)
+		}
+	}
+	return bindings, closureProjection(resolved), sortedDiagnostics(diagnostics)
+}
+
+func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnapshot, []Diagnostic) {
+	diagnostics := []Diagnostic{}
+	byAlias := map[string]Snapshot{}
+	for _, snapshot := range snapshots {
+		byAlias[snapshot.Alias] = snapshot
+	}
+	resolved := []resolvedSnapshot{}
+	declared := map[string]bool{}
+	for _, dependency := range skill.Contract.Dependencies {
+		declared[dependency.Alias] = true
+		snapshot, ok := byAlias[dependency.Alias]
+		if !ok {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_SNAPSHOT_MISSING",
+				Path: skill.Contract.Path, Line: dependency.Ref.Line, Column: dependency.Ref.Column,
+				Message: "Contract declares a dependency alias with no resolved snapshot: " + dependency.Alias,
+			})
+			continue
+		}
+		if snapshot.StablePackageID != dependency.PackageID {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+				Path: skill.Contract.Path, Line: dependency.Ref.Line, Column: dependency.Ref.Column,
+				Message: "resolved snapshot package id does not match the Contract alias: " + dependency.Alias,
+			})
+			continue
+		}
+		data, ok := snapshot.Files[snapshot.InterfacePackagePath]
+		if !ok {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_SNAPSHOT_MISSING",
+				Path: skill.Contract.Path, Line: dependency.Ref.Line, Column: dependency.Ref.Column,
+				Message: "interface package manifest is missing from the dependency snapshot: " + snapshot.InterfacePackagePath,
+			})
+			continue
+		}
+		manifest, err := api2.DecodeInterfacePackageJSON(data)
+		if err != nil {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
+				Path: snapshot.InterfacePackagePath, Message: "interface package manifest is not valid: " + err.Error(),
+			})
+			continue
+		}
+		for _, manifestDiagnostic := range api2.ValidateInterfacePackage(manifest) {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: manifestDiagnostic.Severity, Phase: manifestDiagnostic.Phase,
+				Code: manifestDiagnostic.Code, Path: snapshot.InterfacePackagePath,
+				Line: manifestDiagnostic.Line, Column: manifestDiagnostic.Column, Message: manifestDiagnostic.Message,
+			})
+		}
+		if manifest.PackageID != snapshot.StablePackageID || manifest.Version != snapshot.Version {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+				Path:    snapshot.InterfacePackagePath,
+				Message: "interface package identity does not match the resolved snapshot",
+			})
+			continue
+		}
+		resolved = append(resolved, resolvedSnapshot{snapshot: snapshot, manifest: &manifest})
+	}
+	for _, snapshot := range snapshots {
+		if !declared[snapshot.Alias] {
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "warning", Phase: "C_WARNING", Code: "UNUSED_DEPENDENCY",
+				Path:    skill.Contract.Path,
+				Message: "resolved dependency snapshot is not declared by the Skill Contract: " + snapshot.Alias,
+			})
+		}
+	}
+	return resolved, diagnostics
+}
+
+func resolveCapability(use capabilityUse, resolved []resolvedSnapshot, contractPath string) (CapabilityBinding, *Diagnostic, bool) {
+	type match struct {
+		packageIndex int
+		capability   api2.Export
+	}
+	matches := []match{}
+	callableMembership := map[string]int{}
+	for index, candidate := range resolved {
+		for _, export := range candidate.manifest.Exports {
+			if export.Kind == "callable" {
+				for _, membership := range candidate.manifest.Exports {
+					if membership.Kind == "capability" {
+						for _, callableID := range membership.Callables {
+							if callableID == export.ID {
+								callableMembership[export.ID]++
+							}
+						}
+					}
+				}
+			}
+			if export.Kind == "capability" && export.ID == use.id {
+				matches = append(matches, match{packageIndex: index, capability: export})
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_UNRESOLVED",
+			Path:    contractPath,
+			Message: "Capability is not exported by any dependency in the Skill closure: " + use.id,
+		}, false
+	}
+	if len(matches) > 1 {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_AMBIGUOUS",
+			Path:    contractPath,
+			Message: "Capability is exported by more than one dependency: " + use.id,
+		}, false
+	}
+	selected := matches[0]
+	candidate := resolved[selected.packageIndex]
+	capability := selected.capability
+	if len(capability.Callables) != 1 {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_CALLABLE_CARDINALITY_INVALID",
+			Path:    candidate.snapshot.InterfacePackagePath,
+			Message: "Capability must have exactly one Callable membership: " + use.id,
+		}, false
+	}
+	callableID := capability.Callables[0]
+	var callable *api2.Export
+	for index := range candidate.manifest.Exports {
+		export := candidate.manifest.Exports[index]
+		if export.Kind == "callable" && export.ID == callableID {
+			callable = &export
+			break
+		}
+	}
+	if callable == nil {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_UNRESOLVED",
+			Path:    candidate.snapshot.InterfacePackagePath,
+			Message: "Capability membership resolves to a missing Callable: " + callableID,
+		}, false
+	}
+	if callableMembership[callableID] != 1 {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CALLABLE_CAPABILITY_CARDINALITY_INVALID",
+			Path:    candidate.snapshot.InterfacePackagePath,
+			Message: "Callable belongs to more than one Skill-facing Capability: " + callableID,
+		}, false
+	}
+	if capability.Owner != callable.Owner {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_OWNER_MISMATCH",
+			Path:    candidate.snapshot.InterfacePackagePath,
+			Message: "Capability and Callable owners disagree: " + use.id,
+		}, false
+	}
+	switch use.kind {
+	case "operation":
+		if callable.CallableKind != "operation" {
+			return CapabilityBinding{}, &Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_PHASE_KIND_MISMATCH",
+				Path:    candidate.snapshot.InterfacePackagePath,
+				Message: "operation stage is bound to a non-operation Callable: " + callableID,
+			}, false
+		}
+	case "observation":
+		if callable.CallableKind != "observation" || callable.Effect != "READ" {
+			return CapabilityBinding{}, &Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_PHASE_KIND_MISMATCH",
+				Path:    candidate.snapshot.InterfacePackagePath,
+				Message: "observation stage requires an observation Callable with Effect=READ: " + callableID,
+			}, false
+		}
+	}
+	schemaExports := map[string]bool{}
+	for _, export := range candidate.manifest.Exports {
+		if export.Kind == "schema" {
+			schemaExports[export.ID] = true
+		}
+	}
+	if !schemaExports[callable.InputSchemaRef] || !schemaExports[callable.OutputSchemaRef] {
+		return CapabilityBinding{}, &Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "CAPABILITY_SCHEMA_MISMATCH",
+			Path:    candidate.snapshot.InterfacePackagePath,
+			Message: "Callable Schema references do not resolve inside its package: " + callableID,
+		}, false
+	}
+	return CapabilityBinding{
+		CapabilityID: use.id, DependencyID: candidate.snapshot.Alias,
+		StablePackageID: candidate.snapshot.StablePackageID, Owner: callable.Owner,
+		CallableID: callableID, Kind: callable.CallableKind, Effect: callable.Effect,
+		InputSchemaRef: callable.InputSchemaRef, OutputSchemaRef: callable.OutputSchemaRef,
+	}, nil, true
+}
+
+func closureProjection(resolved []resolvedSnapshot) []PackageClosure {
+	closure := make([]PackageClosure, 0, len(resolved))
+	for _, candidate := range resolved {
+		entry := PackageClosure{
+			Alias: candidate.snapshot.Alias, StablePackageID: candidate.snapshot.StablePackageID,
+			Version: candidate.snapshot.Version, Publisher: candidate.snapshot.Publisher,
+			CallableExports: []api2.CallableExportRef{}, SchemaExports: []api2.SchemaExportRef{},
+		}
+		for _, export := range candidate.manifest.Exports {
+			switch export.Kind {
+			case "callable":
+				entry.CallableExports = append(entry.CallableExports, api2.CallableExportRef{Kind: export.CallableKind, ID: export.ID, Owner: export.Owner})
+			case "schema":
+				entry.SchemaExports = append(entry.SchemaExports, api2.SchemaExportRef{ID: export.ID, Dialect: export.Dialect})
+			}
+		}
+		entry.SchemaOnly = len(entry.CallableExports) == 0
+		closure = append(closure, entry)
+	}
+	sort.SliceStable(closure, func(i, j int) bool { return closure[i].Alias < closure[j].Alias })
+	return closure
+}
