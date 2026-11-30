@@ -22,10 +22,13 @@ function fail(message) {
 }
 
 function buildRequest() {
+  // The nullable [T, "null"] field keeps the Native/Chromium byte comparison on
+  // the three-state wrapper lowering, not just on the event-only path.
   const files = {
     'skills/demo/SKILL.md': '---\nname: demo\ndescription: demo\n---\n',
-    'skills/demo/assurance/contract.yaml': 'when: "event.type == \'nsmf.create-sm-context\'"\n',
+    'skills/demo/assurance/contract.yaml': 'when: "event.type == \'nsmf.create-sm-context\' && has(input.optionalField) && input.optionalField == null"\nrequestSchema: schemas/req.schema.yaml\n',
     'skills/demo/assurance/procedure.yaml': 'start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n',
+    'skills/demo/schemas/req.schema.yaml': 'type: object\nadditionalProperties: false\nproperties:\n  optionalField:\n    type: [string, "null"]\n',
   };
   const encoded = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))
