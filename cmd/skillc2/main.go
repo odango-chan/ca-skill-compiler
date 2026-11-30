@@ -22,7 +22,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: skillc2 <check|build|verify> --request <file> [--out <dir>|--artifact <dir>]")
+		fmt.Fprintln(stderr, "usage: skillc2 <check|build|verify|inspect> --request <file> [--out <dir>|--artifact <dir>]")
 		return 2
 	}
 	command := args[0]
@@ -73,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return runVerify(request, artifact, stdout)
+	case "inspect":
+		return runInspect(request, stdout)
 	default:
 		fmt.Fprintf(stderr, "unknown command: %s\n", command)
 		return 2
@@ -142,6 +144,22 @@ func runVerify(request api2.BuildRequest, artifactPath string, stdout io.Writer)
 		return 0
 	}
 	return 1
+}
+
+func runInspect(request api2.BuildRequest, stdout io.Writer) int {
+	inspection := sl16.Inspect(request)
+	raw, err := json.Marshal(inspection)
+	if err != nil {
+		fmt.Fprintln(stdout, `{"apiVersion":"`+api2.DependencyInspectionAPIVersion+`","diagnostics":[]}`)
+		return 1
+	}
+	fmt.Fprintln(stdout, string(raw))
+	for _, diagnostic := range inspection.Diagnostics {
+		if diagnostic.Severity == "error" {
+			return 1
+		}
+	}
+	return 0
 }
 
 func writeArtifactAtomic(out string, artifact map[string][]byte) error {

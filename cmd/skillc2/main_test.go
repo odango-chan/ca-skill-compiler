@@ -58,6 +58,15 @@ func TestCLIEndToEndCheckBuildVerify(t *testing.T) {
 		t.Fatalf("check exited %d: %s %s", code, stdout.String(), stderr.String())
 	}
 
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"inspect", "--request", requestPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("inspect exited %d: %s %s", code, stdout.String(), stderr.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte(api2.DependencyInspectionAPIVersion)) {
+		t.Fatalf("inspect output missing api version: %s", stdout.String())
+	}
+
 	out := filepath.Join(t.TempDir(), "artifact")
 	stdout.Reset()
 	stderr.Reset()
