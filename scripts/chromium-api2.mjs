@@ -1,0 +1,232 @@
+// CA-SL 1.6.0 /2 Chromium Worker parity harness.
+//
+// It builds the api2 native CLI and the api2 WASM worker, runs the same
+// BuildRequest through a real headless Chromium Web Worker and through the
+// native Go binary, and compares the BuildResult plus every artifact byte.
+//
+// Run from the repository root: node scripts/chromium-api2.mjs
+
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const repoRoot = process.cwd();
+const webRoot = path.join(repoRoot, '.parity-api2');
+const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const env = { ...process.env, GOWORK: 'off', CGO_ENABLED: '0' };
+
+function fail(message) {
+  console.error(`FAIL: ${message}`);
+  process.exit(1);
+}
+
+function buildRequest() {
+  const files = {
+    'skills/demo/SKILL.md': '---\nname: demo\ndescription: demo\n---\n',
+    'skills/demo/assurance/contract.yaml': 'when: "event.type == \'nsmf.create-sm-context\'"\n',
+    'skills/demo/assurance/procedure.yaml': 'start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n',
+  };
+  const encoded = Object.entries(files)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([file, content]) => ({ path: file, bytes: Buffer.from(content, 'utf8').toString('base64') }));
+  return {
+    apiVersion: 'connectionagent.io/compiler-build-request/2',
+    languageTarget: 'connectionagent.io/v1.6.0',
+    files: encoded,
+    resolvedDependencies: [],
+  };
+}
+
+function prepareWorkspace() {
+  rmSync(webRoot, { recursive: true, force: true });
+  mkdirSync(webRoot, { recursive: true });
+  const goRoot = execFileSync('go', ['env', 'GOROOT'], { encoding: 'utf8' }).trim();
+  const wasmExec = [
+    path.join(goRoot, 'lib', 'wasm', 'wasm_exec.js'),
+    path.join(goRoot, 'misc', 'wasm', 'wasm_exec.js'),
+  ].find((candidate) => existsSync(candidate));
+  if (!wasmExec) fail('wasm_exec.js is not present in this Go installation');
+  cpSync(wasmExec, path.join(webRoot, 'wasm_exec.js'));
+  execFileSync('go', ['build', '-o', path.join(webRoot, 'skillc2.wasm'), './cmd/skillc2-wasm'], {
+    cwd: repoRoot, env: { ...env, GOOS: 'js', GOARCH: 'wasm' }, stdio: 'inherit',
+  });
+  execFileSync('go', ['build', '-o', path.join(webRoot, 'skillc2-native.exe'), './cmd/skillc2'], {
+    cwd: repoRoot, env, stdio: 'inherit',
+  });
+}
+
+const workerSource = `
+importScripts('wasm_exec.js');
+self.onmessage = async (event) => {
+  try {
+    const go = new Go();
+    const result = await WebAssembly.instantiateStreaming(fetch('skillc2.wasm'), go.importObject);
+    go.run(result.instance);
+    const deadline = Date.now() + 10000;
+    while (typeof self.skillc2Build !== 'function' && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (typeof self.skillc2Build !== 'function') {
+      self.postMessage({ error: 'skillc2Build was not registered' });
+      return;
+    }
+    self.postMessage({ raw: self.skillc2Build(JSON.stringify(event.data.request)) });
+  } catch (error) {
+    self.postMessage({ error: String(error) });
+  }
+};
+`;
+
+const pageSource = (requestJSON) => `<!doctype html>
+<html><body><script>
+const worker = new Worker('worker.js');
+worker.onmessage = (event) => {
+  document.title = 'DONE';
+  const payload = event.data.error ? 'ERROR:' + event.data.error : 'RESULT:' + btoa(event.data.raw);
+  document.body.textContent = payload;
+};
+worker.onerror = (event) => { document.body.textContent = 'ERROR:' + event.message; };
+worker.postMessage({ request: ${JSON.stringify(requestJSON)} });
+</script></body></html>`;
+
+function startServer() {
+  return new Promise((resolve) => {
+    const server = createServer((request, response) => {
+      const name = request.url === '/' ? '/index.html' : request.url;
+      try {
+        const data = readFileSync(path.join(webRoot, decodeURIComponent(name)));
+        const type = name.endsWith('.wasm') ? 'application/wasm'
+          : name.endsWith('.js') ? 'text/javascript' : 'text/html';
+        response.writeHead(200, { 'Content-Type': type });
+        response.end(data);
+      } catch {
+        response.writeHead(404);
+        response.end('not found');
+      }
+    });
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function readArtifact(root) {
+  const files = {};
+  const walk = (directory, prefix) => {
+    for (const entry of readdirSync(directory).sort()) {
+      const full = path.join(directory, entry);
+      const relative = prefix ? `${prefix}/${entry}` : entry;
+      if (statSync(full).isDirectory()) walk(full, relative);
+      else files[relative] = readFileSync(full);
+    }
+  };
+  walk(root, '');
+  return files;
+}
+
+async function main() {
+  const request = buildRequest();
+  prepareWorkspace();
+  writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
+  writeFileSync(path.join(webRoot, 'index.html'), pageSource(request));
+  const requestPath = path.join(webRoot, 'request.json');
+  writeFileSync(requestPath, JSON.stringify(request));
+
+  const artifactDir = path.join(webRoot, 'native-artifact');
+  const native = spawnSync(path.join(webRoot, 'skillc2-native.exe'), ['build', '--request', requestPath, '--out', artifactDir], { encoding: 'utf8' });
+  if (native.status !== 0) fail(`native build failed: ${native.stdout}\n${native.stderr}`);
+  const nativeResult = JSON.parse(native.stdout.trim().split('\n').pop());
+  if (!nativeResult.success) fail('native build result was not successful');
+  const nativeFiles = readArtifact(artifactDir);
+
+  const server = await startServer();
+  const port = server.address().port;
+  const debugPort = 9400 + Math.floor(Math.random() * 400);
+  const chrome = spawn(chromePath, [
+    '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${path.join(webRoot, 'chrome-profile')}`,
+    `http://127.0.0.1:${port}/`,
+  ], { stdio: 'ignore' });
+
+  async function pageTarget() {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      try {
+        const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+        const page = list.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+        if (page) return page;
+      } catch {
+        // DevTools endpoint not ready yet.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    fail('chromium DevTools target did not become ready');
+  }
+
+  let body = '';
+  try {
+    const target = await pageTarget();
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error('DevTools websocket error'));
+    });
+    let nextId = 0;
+    const pending = new Map();
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && pending.has(message.id)) {
+        pending.get(message.id)(message);
+        pending.delete(message.id);
+      }
+    };
+    const send = (method, params) => {
+      const id = ++nextId;
+      return new Promise((resolve) => {
+        pending.set(id, resolve);
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+    };
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      const reply = await send('Runtime.evaluate', { expression: 'document.body.textContent', returnByValue: true });
+      body = reply?.result?.result?.value || '';
+      if (body.startsWith('RESULT:') || body.startsWith('ERROR:')) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    socket.close();
+  } finally {
+    chrome.kill();
+    server.close();
+  }
+  if (body.startsWith('ERROR:')) fail(`chromium worker error: ${body.slice(6)}`);
+  if (!body.startsWith('RESULT:')) fail(`chromium produced no result: ${body.slice(0, 200)}`);
+  const marker = [null, body.slice('RESULT:'.length)];
+  const wasmPayload = JSON.parse(Buffer.from(marker[1], 'base64').toString('utf8'));
+  const wasmResult = wasmPayload.result;
+  if (!wasmPayload.files) {
+    fail(`wasm build returned no artifact files: ${JSON.stringify(wasmPayload.result?.diagnostics || wasmPayload)}`);
+  }
+  const wasmFiles = {};
+  for (const [name, value] of Object.entries(wasmPayload.files)) {
+    wasmFiles[name] = Buffer.from(value, 'base64');
+  }
+
+  if (!wasmResult.success) fail('wasm build result was not successful');
+  if (wasmResult.apiVersion !== nativeResult.apiVersion) fail('BuildResult apiVersion differs');
+  const nativePaths = nativeResult.outputFiles.map((entry) => entry.path).sort();
+  const wasmPaths = wasmResult.outputFiles.map((entry) => entry.path).sort();
+  if (JSON.stringify(nativePaths) !== JSON.stringify(wasmPaths)) fail('outputFiles differ between Native and Chromium Worker');
+  const allPaths = new Set([...Object.keys(nativeFiles), ...Object.keys(wasmFiles)]);
+  for (const name of allPaths) {
+    if (!nativeFiles[name]) fail(`native artifact missing ${name}`);
+    if (!wasmFiles[name]) fail(`wasm artifact missing ${name}`);
+    if (!nativeFiles[name].equals(wasmFiles[name])) fail(`artifact bytes differ: ${name}`);
+  }
+  console.log(JSON.stringify({
+    status: 'PASS', typeUrl: wasmResult.apiVersion,
+    files: [...allPaths].sort(), outputFiles: wasmPaths.length,
+    transportBytes: body.length,
+  }));
+}
+
+main().catch((error) => fail(String(error)));

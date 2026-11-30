@@ -67,7 +67,7 @@
 | 24 项 Golden 实际执行 | 12 项 Compiler 执行；12 项 Host/Blocked 如实标注 |
 | Go/Python 互操作 | 本地 PASS；CI NOT_RUN |
 | Build/Verify 正反向 | PASS（非 OAS3 / 非 Provider） |
-| Native/WASM/Chromium CI | Native/WASM 构建通过；Chromium parity NOT_RUN |
+| Native/WASM/Chromium CI | Native/WASM 构建通过；api2 Chromium Worker parity 本地 PASS（`scripts/chromium-api2.mjs`，WASM 与 Native 全文件字节一致）；CI step 已加入，待该 Head CI 运行确认 |
 | 重复构建确定性 | PASS（逐文件字节比较） |
 | 全部必需 AC 真实证据 | 未满足 |
 

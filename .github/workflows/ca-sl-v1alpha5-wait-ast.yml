@@ -70,5 +70,13 @@ jobs:
           CGO_ENABLED: "0"
         run: go test ./internal/parity -count=1 -run TestChromiumWorkerParity -v
 
+      - name: API2 Chromium Worker parity
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          GOTOOLCHAIN: go1.27.4
+          GOWORK: "off"
+          CGO_ENABLED: "0"
+        run: node scripts/chromium-api2.mjs
+
       - name: Diff check
         run: git diff --check
