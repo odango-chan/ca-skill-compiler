@@ -11,6 +11,10 @@ name: Compiler 3.0.0 official input gates
 # digest is never a silent PASS. The Provider 2.0.0 package is intentionally not
 # fetched here: it is not released, so Provider binding acceptance stays BLOCKED.
 #
+# `docs/**` is included in the path filter on purpose: the committed golden
+# report and the evidence matrix are published claims about these gates, so a
+# documentation-only change still proves the claims against the real execution.
+#
 # `odango-chan/env-openamsm` is a private repository, so the official Owner
 # 1.6.0 release asset cannot be fetched anonymously. The Owner gate therefore
 # runs only when the repository secret `OWNER_RELEASE_TOKEN` (read access to that
@@ -26,6 +30,7 @@ on:
       - "contracts/**"
       - "scripts/**"
       - "tests/**"
+      - "docs/**"
       - ".github/workflows/**"
   push:
     branches: [main]
@@ -35,6 +40,7 @@ on:
       - "contracts/**"
       - "scripts/**"
       - "tests/**"
+      - "docs/**"
       - ".github/workflows/**"
 
 permissions:

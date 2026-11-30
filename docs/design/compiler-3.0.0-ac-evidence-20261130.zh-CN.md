@@ -13,7 +13,7 @@
 | 设计基线 | `ca-agent-next@a309537630c7c481208771147c3ea2a318144592` |
 | Compiler Base | `255ab85fa5abb4b0bf36656bf64250cafebf45cb` |
 | 移交 Head | `e52f60f2745b721b60da33c501ed2ee9d27b6b11` |
-| 官方输入门禁 Head（CI 已执行） | `c331a0288bdd05bedc2bac5421a283fee1ebb7d5` |
+| 官方输入门禁 Head（CI 已执行，含 nullable） | `bc120520cf156c97de9ef25e1112da139b5093fc` |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft） |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
@@ -27,8 +27,9 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
-| Compiler 3.0.0 official input gates | [46370648746](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46370648746) | `c331a02` | success | 官方 CA-SL 资产下载 + 摘要校验 + 24 项 Golden 实际执行 + 提交报告逐字节比对 + 固定 Python 互操作 |
-| CA Skill Compiler integration acceptance | [46370648749](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46370648749) | `c331a02` | success | 全量 Go 测试、vet、Native/WASM 构建、CLI E2E、v1alpha5 + API2 真实 Chromium Worker parity |
+| Compiler 3.0.0 official input gates | [46372365733](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46372365733) | `bc12052` | success | 官方 CA-SL 资产下载 + 摘要校验 + 24 项 Golden 实际执行（提交报告逐字节比对）+ 固定 Python 环境下 event/input 互操作 + nullable 三态 9 次求值 |
+| CA Skill Compiler integration acceptance | [46372365749](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46372365749) | `bc12052` | success | 全量 Go 测试、vet、Native/WASM 构建、CLI E2E、v1alpha5 + API2 真实 Chromium Worker parity |
+| Compiler 3.0.0 official input gates（前一轮） | [46370648746](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46370648746) | `c331a02` | success | 官方资产 + 24 Golden + 报告比对 + Python 互操作（nullable 尚未实现） |
 | Compiler 3.0.0 official input gates（修复前） | [46370390216](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46370390216) | `5f03b86` | failure | 前 5 步通过（官方资产 + 24 Golden + 报告比对）；Owner 资产返回 404（仓库私有） |
 
 `env-openamsm` 为私有仓库，官方 Owner 资产无法匿名下载。工作流因此在 `OWNER_RELEASE_TOKEN` 未配置时发布显式 NOT_RUN notice，并把 Owner 消费步骤标为 skipped，**不**把它写成 PASS。
@@ -54,7 +55,7 @@
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
 | AC-013-02 | **PASS（语言本地 1.6.0 范围）** | `internal/sl16`：Contract/Procedure/Predicates 解析；event-only 与 input-typed `when`；标准 CheckedExpr/DescriptorSet；G.4 校验与闭包；SourcePath；nullable `[T,"null"]` 双态 lowering 已实现（proto2 wrapper + `state` oneof `value`/`is_null`），作者表达式改写为 wire 表达式；24 项 Golden 已在 CI 从官方资产实际执行 | 外部 OAS3 子例归 AC-013-07；本行不是独立 APPROVE |
 | AC-013-03 | **冻结候选** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；14/14 形状用例 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约 |
-| AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；`cmd/skillc2` CLI E2E；WASM 构建；API2 真实 Chromium Worker parity 已在 **CI** 执行（run 46370648749 步骤 13） | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
+| AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；`cmd/skillc2` CLI E2E；WASM 构建；API2 真实 Chromium Worker parity 已在 **CI** 执行（run 46372365749 步骤 13） | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
 | AC-013-06 | **PARTIAL / BLOCKED** | Schema-only 依赖不生成 binding；零 Capability roots 合法（binding 为空） | SR-030 正式 Host Context Package 未发布，正式正例未取证 |
 | AC-013-07 | BLOCKED / NOT_RUN | 外部 OAS3 在本地 G.4 路径显式 fail-closed | SR-031 Source Bundle 未发布 |
@@ -64,10 +65,10 @@
 
 ## 4. Golden 与互操作证据
 
-- 24 项正式 Golden：[`tests/golden/report-20261130.json`](../../tests/golden/report-20261130.json)。CI 从官方 `ca-sl-1.6.0-language.zip` 解包执行，资产摘要 `282c088…` 校验通过，`release_provenance_test.go` 证明 vendored 文件与官方资产逐字节相同，且提交报告与新一次执行 `cmp` 逐字节一致（run 46370648746）。结果：**12 PASS** + 5 NOT_APPLICABLE_HOST + 7 BLOCKED_SR031（G0-013 已从 PASS_WITH_LIMITATION 升级为 PASS：nullable lowering 实现后仍按预期 `CEL_INVALID` 拒绝无守卫读取）。
-- Go→Python：`tests/interop`。CI 使用 setup-python 3.14.6 + protobuf 7.36.2 + cel-expr-python 0.1.4，`Env.deserialize(Any)` 真实求值 3/3 一致（run 46370648746 步骤 10 **success**）。日志：`python interop: {"status": "PASS", "python": "3.14.6", "protobuf": "7.36.2", "typeUrl": "type.googleapis.com/cel.expr.CheckedExpr", ...}`。
-- Nullable 三态 Go/Python：`tests/interop/verify_nullable.py` 在 Python 侧从 DescriptorSet 发现 wrapper（`connectionagent.ca.sl.v1.Input_1`），构造 Missing / Explicit Null / Concrete Value 三种输入，对 3 个程序 × 3 状态共 9 次求值全部一致（本地 PASS；同一工作流 CI 步骤已覆盖）。
-- Chromium Worker parity：`scripts/chromium-api2.mjs` 在真实 headless Chromium + WASM 下运行，5 个 artifact 与 Native 逐字节一致（run 46370648749 步骤 13 **success**；日志 `{"status":"PASS","typeUrl":"connectionagent.io/compiler-build-result/2","files":[...],"outputFiles":4,"transportBytes":4087}`）。此前"PR 使用 base 工作流定义因此未执行"的判断**不成立**，已更正。
+- 24 项正式 Golden：[`tests/golden/report-20261130.json`](../../tests/golden/report-20261130.json)。CI 从官方 `ca-sl-1.6.0-language.zip` 解包执行，资产摘要 `282c088…` 校验通过，`release_provenance_test.go` 证明 vendored 文件与官方资产逐字节相同，且提交报告与新一次执行 `cmp` 逐字节一致（run 46372365733）。结果：**12 PASS** + 5 NOT_APPLICABLE_HOST + 7 BLOCKED_SR031（G0-013 已从 PASS_WITH_LIMITATION 升级为 PASS：nullable lowering 实现后仍按预期 `CEL_INVALID` 拒绝无守卫读取）。
+- Go→Python：`tests/interop`。CI 使用 setup-python 3.14.6 + protobuf 7.36.2 + cel-expr-python 0.1.4，`Env.deserialize(Any)` 真实求值 3/3 一致（run 46372365733 步骤 10 **success**）。日志：`python interop: {"status": "PASS", "python": "3.14.6", "protobuf": "7.36.2", "typeUrl": "type.googleapis.com/cel.expr.CheckedExpr", ...}`。
+- Nullable 三态 Go/Python：`tests/interop/verify_nullable.py` 在 Python 侧从 DescriptorSet 发现 wrapper（`connectionagent.ca.sl.v1.Input_1`），构造 Missing / Explicit Null / Concrete Value 三种输入，对 3 个程序 × 3 状态共 9 次求值全部一致。**CI 已执行**（run 46372365733 步骤 10）：`{"status": "PASS", ... "evaluations": 9}`。
+- Chromium Worker parity：`scripts/chromium-api2.mjs` 在真实 headless Chromium + WASM 下运行，5 个 artifact 与 Native 逐字节一致（run 46372365749 步骤 13 **success**；日志 `{"status":"PASS","typeUrl":"connectionagent.io/compiler-build-result/2","files":[...],"outputFiles":4,"transportBytes":4087}`）。此前"PR 使用 base 工作流定义因此未执行"的判断**不成立**，已更正。
 - 真实 Owner：`tests/owner` 本地 PASS（真实解包目录）；CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
 
 ## 5. 发布门槛清单（当前）
@@ -78,10 +79,10 @@
 | CA-SL 1.6.0 正式语义消费 | PASS（语言本地范围；nullable 已完成，OAS3 子例归 AC-013-07） |
 | Owner 1.6.0 真实 Package 消费 | 本地 PASS（TEST_FIXTURE_ONLY 派生 Interface Package）；CI NOT_RUN（私有仓库无凭据） |
 | Provider 2.0.0 真实 Package 消费 | BLOCKED |
-| 24 项 Golden 实际执行 | CI PASS：官方资产 + 摘要校验 + 逐字节溯源 + 12 项 Compiler 执行，其余 12 项 Host/Blocked 如实标注 |
-| Go/Python 互操作 | CI PASS（run 46370648746，CPython 3.14.6 / protobuf 7.36.2）；nullable 三态 9/9 本地 PASS |
+| 24 项 Golden 实际执行 | CI PASS（run 46372365733）：官方资产 + 摘要校验 + 逐字节溯源 + 12 项 Compiler 执行，其余 12 项 Host/Blocked 如实标注 |
+| Go/Python 互操作 | CI PASS（run 46372365733，CPython 3.14.6 / protobuf 7.36.2）；nullable 三态 9/9 CI PASS |
 | Build/Verify 正反向 | PASS（非 OAS3 / 非 Provider） |
-| Native/WASM/Chromium CI | CI PASS：Native/WASM 构建 + v1alpha5 Chromium parity + API2 Chromium Worker parity（run 46370648749） |
+| Native/WASM/Chromium CI | CI PASS：Native/WASM 构建 + v1alpha5 Chromium parity + API2 Chromium Worker parity（run 46372365749） |
 | 重复构建确定性 | PASS（逐文件字节比较） |
 | 全部必需 AC 真实证据 | 未满足（AC-013-05/07、AC-029-05 BLOCKED） |
 
