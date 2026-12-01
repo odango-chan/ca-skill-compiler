@@ -32,7 +32,8 @@
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（MERGED；第七轮复评快照基线） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64)（OPEN；本切片实施入口） |
 | 第八轮实施分支 | `feat/compiler-sl16-oas3-request-schema-20261201` |
-| 第八轮实施 PR | 由 GitHub PR 字段固定（Draft，独立复评由总控指派） |
+| 第八轮实施 Head（首轮 CI 已执行） | `60149592479d1dea66929838496367fab48d6d95` |
+| 第八轮实施 PR | [Compiler #66](https://github.com/odango-chan/ca-skill-compiler/pull/66)（OPEN；待独立复评，不自行批准/合并） |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
 | 追踪 Issue | #62（OPEN） |
 | CA-SL 正式输入 | `ca-sl-1.6.0` → `ce6301fd83f7e214044c7c13c3dcc400a6ec0b95` |
@@ -44,6 +45,9 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
+| Compiler 3.0.0 official input gates（第八轮外部 OAS3 Head） | [46582198144](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198144) | `6014959` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
+| CA Skill Compiler integration acceptance（第八轮外部 OAS3 Head） | [46582198180](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198180) | `6014959` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity（含外部 OAS3 Build parity） |
+| Documentation integrity（第八轮外部 OAS3 Head） | [46582198096](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198096) | `6014959` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates（第七轮测试补充 Head） | [46556941979](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556941979) | `0ef0009` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
 | CA Skill Compiler integration acceptance（第七轮测试补充 Head） | [46556942034](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942034) | `0ef0009` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
 | Documentation integrity（第七轮测试补充 Head） | [46556942081](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942081) | `0ef0009` | success | Markdown 链接与公共文档索引 |
