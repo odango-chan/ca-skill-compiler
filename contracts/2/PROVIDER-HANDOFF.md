@@ -242,11 +242,15 @@ this shape on every axis below.
 | catalog `$ref`-style Schema references | exact Schema export `id`s in `inputSchemaRef` / `outputSchemaRef` | resolver uses export identity, not catalog paths |
 | Capability -> member list from `capabilities.json` | one `capability` export per Skill-facing Capability with `callables: [<callableId>]` | exactly one Callable per Capability, and each Callable claimed by exactly one Capability (`CAPABILITY_CALLABLE_CARDINALITY_INVALID` / `CALLABLE_CAPABILITY_CARDINALITY_INVALID`) |
 | ToolCatalog `kind: operation\|observation` | `callable.callableKind: operation\|observation` | `callable.effect` is `READ` or `MUTATION`; an observation must be `READ` |
+| capability contract `scopePolicyRef` | `callable.scopePolicyRef` (optional, max 512) | carry the existing value unchanged; the Compiler consumes the identity, it does not evaluate the scope policy |
+| ToolCatalog `ownerOutcomes` | no `/2` field | `additionalProperties: false` rejects it; Runtime outcome handling comes from the Callable's closed Input/Output Schema, not from an export field |
 | — | `evidenceGuarantee` export `{id, owner, path}` | optional; required only when a Predicate `evidence.requires` link targets it. Not allowed in a Schema-only package |
 
 `owner` values are the contract authority (for example `urn:openamsm:smf:mas`),
 not the Publisher name. Every `id` is a stable identity chosen by the Publisher
-and never a catalog file path.
+and never a catalog file path. A Capability export and its single member Callable
+export must name the same authority; the Compiler records the Callable owner in
+`capabilityBindings[]`.
 
 ### 8.3 Schema-only package (`/2` shape)
 
