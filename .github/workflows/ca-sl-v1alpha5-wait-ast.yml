@@ -140,5 +140,17 @@ jobs:
           SR031_INTERFACE_PACKAGE: ${{ github.workspace }}/.sr031-package
         run: go test ./tests/provider -run TestRealSR031SchemaOnlyPackage -count=1 -v
 
+      # Cross-producer `/2` loop: one Skill consumes BOTH the Publisher-native
+      # Interface Package (Capability/Callable/Schema) AND the interim SR-031
+      # Schema-only bridge (external OpenAPI 3.0 requestSchema root). Passing this
+      # gate proves the Compiler can consume both producers in one Build/Verify;
+      # it is not Provider 2.0.0 or SR-031 acceptance and changes no AC.
+      - name: Consume the cross-producer /2 loop (Publisher + SR-031)
+        env:
+          GOWORK: "off"
+          PUBLISHER_INTERFACE_PACKAGE: ${{ github.workspace }}/.publisher-package/interface
+          SR031_INTERFACE_PACKAGE: ${{ github.workspace }}/.sr031-package
+        run: go test ./tests/provider -run TestCrossProducerAPIConsumptionLoop -count=1 -v
+
       - name: Diff check
         run: git diff --check

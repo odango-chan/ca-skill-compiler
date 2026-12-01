@@ -95,3 +95,25 @@ consumes it for real (`synthetic` bytes, real code path).
 This bridge is an **interim** consumer shape: it does not freeze an SR-031
 Source Bundle dependency kind, it is not SR-031 product acceptance, and it does
 not change AC-013-06/07.
+
+## Cross-producer `/2` loop (Publisher + SR-031 in one Skill)
+
+`TestCrossProducerAPIConsumptionLoop` consumes **both** producers in a single
+Skill: a Publisher Capability/Callable from the native
+`connectionagent.io/interface-package/2` package, plus an external OpenAPI 3.0
+`requestSchema` root from the interim SR-031 Schema-only bridge. It proves the
+Compiler can Build/Verify a Skill whose dependencies come from two different
+publishers, with both dependency closures, the OAS3 root descriptor and the
+Capability bindings validated together.
+
+```bash
+GOWORK=off \
+  PUBLISHER_INTERFACE_PACKAGE=/path/to/interface-package-2/interface \
+  SR031_INTERFACE_PACKAGE=/path/to/sr031-interface-package \
+  go test ./tests/provider -run TestCrossProducerAPIConsumptionLoop -count=1 -v
+```
+
+Without both variables the test is **skipped / NOT_RUN**. The integration
+workflow builds both synthetic packages (pinned `ca-client-tools` +
+`ca-skills`) and runs the loop for real. Passing it proves consumability of the
+combined `/2` hand-off, not Provider 2.0.0 acceptance and not SR-031 release.
