@@ -4,6 +4,7 @@
 *.wasm
 *.zip
 .parity-web/
+.parity-api2/
 
 # Archify local working directory (source of truth is docs/architecture/archify)
 .archify/

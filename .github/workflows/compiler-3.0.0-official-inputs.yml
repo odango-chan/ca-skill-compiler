@@ -1,0 +1,141 @@
+name: Compiler 3.0.0 official input gates
+
+# Executes the Compiler 3.0.0 gates that require the *official* upstream release
+# assets rather than vendored copies:
+#
+#   1. CA-SL 1.6.0 language asset  -> 24 declarative golden cases + provenance
+#   2. MAS Owner 1.6.0 asset       -> real Owner package consumption (22/22)
+#   3. Pinned Python runtime       -> Go-compiled CheckedExpr interop
+#
+# Every download is digest-pinned. A drifted asset fails the job, so a wrong
+# digest is never a silent PASS. The Provider 2.0.0 package is intentionally not
+# fetched here: it is not released, so Provider binding acceptance stays BLOCKED.
+#
+# `docs/**` is included in the path filter on purpose: the committed golden
+# report and the evidence matrix are published claims about these gates, so a
+# documentation-only change still proves the claims against the real execution.
+#
+# `odango-chan/env-openamsm` is a private repository, so the official Owner
+# 1.6.0 release asset cannot be fetched anonymously. The Owner gate therefore
+# runs only when the repository secret `OWNER_RELEASE_TOKEN` (read access to that
+# release) is configured; without it the step publishes an explicit NOT_RUN
+# notice and the Owner gate is never reported as PASS in CI.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "internal/**"
+      - "cmd/**"
+      - "contracts/**"
+      - "scripts/**"
+      - "tests/**"
+      - "docs/**"
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+    paths:
+      - "internal/**"
+      - "cmd/**"
+      - "contracts/**"
+      - "scripts/**"
+      - "tests/**"
+      - "docs/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+env:
+  CA_SL_RELEASE_TAG: ca-sl-1.6.0
+  CA_SL_RELEASE_ZIP: ca-sl-1.6.0-language.zip
+  CA_SL_RELEASE_SHA256: 282c08848a2a71f5bddb84745902069229f427c8b1d6ec735f428f8c681a41c0
+  OWNER_RELEASE_TAG: owner-mas-1.6.0
+  OWNER_RELEASE_ZIP: openamsm-mas-owner-1.6.0.zip
+  OWNER_RELEASE_SHA256: a4d5272b8a71ca673293eb837834d588465cb5b6a7e8279da5f4f2a68a99d027
+  OWNER_RELEASE_ASSET_ID: "810804433"
+
+jobs:
+  official-inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Fetch and digest-check the CA-SL 1.6.0 release asset
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ca-sl"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o "$RUNNER_TEMP/ca-sl/$CA_SL_RELEASE_ZIP" \
+            "https://github.com/odango-chan/ca-skills/releases/download/$CA_SL_RELEASE_TAG/$CA_SL_RELEASE_ZIP"
+          printf '%s  %s\n' "$CA_SL_RELEASE_SHA256" "$RUNNER_TEMP/ca-sl/$CA_SL_RELEASE_ZIP" | sha256sum -c -
+          sha256sum "$RUNNER_TEMP/ca-sl/$CA_SL_RELEASE_ZIP"
+
+      - name: Execute the 24 declarative golden cases from the official asset
+        env:
+          GOWORK: "off"
+          CA_SL_RELEASE_ASSET: ${{ runner.temp }}/ca-sl/ca-sl-1.6.0-language.zip
+          GOLDEN_REPORT: ${{ runner.temp }}/golden-report.json
+        run: |
+          set -euo pipefail
+          go test ./tests/golden -count=1 -v
+          # The committed report must be byte-identical to this real execution.
+          cmp "$GOLDEN_REPORT" tests/golden/report-20261130.json
+          echo "committed report matches this execution"
+
+      - name: Resolve MAS Owner 1.6.0 release access
+        id: owner
+        env:
+          OWNER_RELEASE_TOKEN: ${{ secrets.OWNER_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OWNER_RELEASE_TOKEN:-}" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Owner 1.6.0 gate NOT_RUN::OWNER_RELEASE_TOKEN is not configured. odango-chan/env-openamsm is private, so the official Owner release asset cannot be fetched anonymously. Real Owner package consumption stays NOT_RUN in CI and is never reported as PASS."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/owner"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -H "Authorization: Bearer $OWNER_RELEASE_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -o "$RUNNER_TEMP/owner/$OWNER_RELEASE_ZIP" \
+            "https://api.github.com/repos/odango-chan/env-openamsm/releases/assets/$OWNER_RELEASE_ASSET_ID"
+          printf '%s  %s\n' "$OWNER_RELEASE_SHA256" "$RUNNER_TEMP/owner/$OWNER_RELEASE_ZIP" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/owner/$OWNER_RELEASE_ZIP" -d "$RUNNER_TEMP/owner/package"
+          test -f "$RUNNER_TEMP/owner/package/manifest.json"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Owner 1.6.0 gate RAN::official Owner release asset fetched with the pinned digest."
+
+      - name: Consume the real MAS Owner 1.6.0 package
+        if: steps.owner.outputs.available == 'true'
+        env:
+          GOWORK: "off"
+          OWNER_MAS_PACKAGE: ${{ runner.temp }}/owner/package
+        run: go test ./tests/owner -count=1 -v
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.6"
+
+      - name: Build the pinned Python interop environment
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv-interop"
+          "$RUNNER_TEMP/venv-interop/bin/python" -m pip install --disable-pip-version-check \
+            protobuf==7.36.2 cel-expr-python==0.1.4
+          "$RUNNER_TEMP/venv-interop/bin/python" -c 'import sys, google.protobuf; from cel_expr_python import cel; assert sys.version_info[:3] == (3, 14, 6), sys.version; assert google.protobuf.__version__ == "7.36.2", google.protobuf.__version__; print("python", sys.version.split()[0], "protobuf", google.protobuf.__version__)'
+
+      - name: Go to Python CheckedExpr interop
+        env:
+          GOWORK: "off"
+          CEL_INTEROP_PYTHON: ${{ runner.temp }}/venv-interop/bin/python
+        run: go test ./tests/interop -count=1 -v
+
+      - name: Diff check
+        run: git diff --check

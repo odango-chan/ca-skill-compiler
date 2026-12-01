@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:connectionagent:ca-skill-compiler:compiler-api:build-result:2",
+  "title": "CA-SL 1.6.0 Compiler BuildResult /2",
+  "description": "Build / Artifact /2 result envelope. A failed result carries no output file and no dependency closure: there is no partial artifact that a consumer could trust. The envelope carries no digest; outputFiles list path and role only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "success",
+    "diagnostics",
+    "dependencyClosure",
+    "outputFiles"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "connectionagent.io/compiler-build-result/2"
+    },
+    "success": {
+      "type": "boolean"
+    },
+    "diagnostics": {
+      "type": "array",
+      "maxItems": 8192,
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "dependencyClosure": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/dependency"
+      }
+    },
+    "outputFiles": {
+      "type": "array",
+      "maxItems": 8192,
+      "items": {
+        "$ref": "#/$defs/outputFile"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "success": {
+            "const": false
+          }
+        },
+        "required": [
+          "success"
+        ]
+      },
+      "then": {
+        "properties": {
+          "outputFiles": {
+            "maxItems": 0
+          },
+          "dependencyClosure": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "posixPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^[^/\\\\:][^/\\\\:]*(?:/[^/\\\\:]+)*$"
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "phase",
+        "code",
+        "path",
+        "message"
+      ],
+      "properties": {
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "C_STATIC",
+            "C_WARNING"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      }
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "kind": {
+          "enum": [
+            "owner",
+            "provider",
+            "host-context",
+            "3gpp-common"
+          ]
+        }
+      }
+    },
+    "callableExportRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "owner"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "operation",
+            "observation"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      }
+    },
+    "schemaExportRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "dialect"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "dialect": {
+          "enum": [
+            "g4",
+            "openapi-3.0"
+          ]
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dependencyId",
+        "stablePackageId",
+        "version",
+        "publisher",
+        "callableExports",
+        "schemaExports"
+      ],
+      "properties": {
+        "dependencyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "stablePackageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "publisher": {
+          "$ref": "#/$defs/publisher"
+        },
+        "callableExports": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/callableExportRef"
+          },
+          "description": "Empty for a Schema-only dependency. A non-empty list is the exact Callable allowlist."
+        },
+        "schemaExports": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/schemaExportRef"
+          }
+        }
+      }
+    },
+    "outputFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "role"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/posixPath"
+        },
+        "role": {
+          "enum": [
+            "procedure",
+            "ingress-links",
+            "request-schema-descriptor",
+            "request-schema-g4-root",
+            "request-schema-g4-resource",
+            "when-checked-expr",
+            "when-descriptor-set"
+          ]
+        }
+      }
+    }
+  }
+}

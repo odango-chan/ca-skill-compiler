@@ -1,0 +1,163 @@
+# Provider 2.0.0 hand-off: the Compiler `/2` Interface Package contract
+
+> Status: **FREEZE CANDIDATE**. Not reviewed, not frozen, not released. Do not
+> cite this page as a consumption agreement until SR-013 independent review and
+> the Compiler 3.0.0 release complete.
+
+This page is the consumption guide for the only machine contract a Provider /
+Publisher needs in order to produce something Compiler 3.0.0 accepts:
+`connectionagent.io/interface-package/2`. The authoritative definition is
+[`interface-package.schema.json`](interface-package.schema.json); this page only
+explains the rules the schema alone cannot express.
+
+## 1. Who produces, who consumes
+
+| Step | Owner | Artifact |
+|---|---|---|
+| Provider / MAS Owner publishes its own catalogue | Provider / Owner repo | Owner-specific `/2` DTOs (Owner identity, not Compiler identity) |
+| Publisher turns that into an Interface Package | `ca-client-tools` Publisher | `connectionagent.io/interface-package/2` manifest + files |
+| Compiler consumes the pinned snapshot | `ca-skill-compiler` 3.0.0 | `Check` / `Build` / `Verify` over the `/2` contracts |
+
+The Compiler never reads a Provider or Owner catalogue directly (EC02 §5.1.1).
+The Provider-specific catalogue DTOs are **not** Compiler `/2` DTOs and must not
+be reused as such.
+
+## 2. Required manifest shape
+
+```json
+{
+  "apiVersion": "connectionagent.io/interface-package/2",
+  "packageId": "urn:<publisher>:<package>",
+  "version": "<immutable version>",
+  "languageTarget": "connectionagent.io/v1.6.0",
+  "publisher": { "id": "urn:...", "kind": "<publisher kind>" },
+  "dependencies": [],
+  "exports": [],
+  "files": [{ "path": "schemas/input.schema.json" }]
+}
+```
+
+Every object is closed (`additionalProperties: false`): an undeclared field is
+rejected, never ignored. `files[]` must list every file the package ships that a
+consumer may reference; a schema export whose `path` is not listed is rejected,
+and every listed file must actually be present in the immutable snapshot the
+caller supplies. The Compiler also rejects the inverse: a snapshot file that the
+manifest does not declare is `DEPENDENCY_FILE_UNEXPECTED`, so a `$ref` can never
+reach a file that a formal Package cannot reproduce.
+
+Identity is the exact tuple
+`(dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget)`.
+The manifest's `packageId`, `version` and `publisher` must equal the snapshot
+identity in `BuildRequest.resolvedDependencies[]`; a match on only package id and
+version is not enough.
+
+## 3. Export kinds
+
+| `kind` | Required fields | Compiler rule |
+|---|---|---|
+| `capability` | `id`, `owner`, `callables` | exactly one Callable membership; zero or multiple is rejected |
+| `callable` | `id`, `owner`, `callableKind`, `effect`, `inputSchemaRef`, `outputSchemaRef` | `callableKind` is `operation` or `observation`; `observation` must be `READ` |
+| `schema` | `id`, `owner`, `dialect`, `path` | `dialect` is `g4` or `openapi-3.0`; `path` must be declared in `files[]` |
+| `evidenceGuarantee` | `id`, `owner`, `path` | file must be declared in `files[]` (`EXPORT_INVALID` otherwise) |
+
+A **Schema-only** package is legal: zero `capability` and zero `callable`
+exports, only `schema` exports. It must contain at least one `schema` export and
+must not contain an `evidenceGuarantee` export; an empty package, an
+evidence-only package and a schema+evidence package are rejected. It creates no
+Capability grant, no Callable binding and no Tool allowlist, but its Schema
+exports still enter the dependency closure when a Skill references them. A
+Schema export may select a sub-Schema with an RFC 6901 `pointer`; the selected
+root's `$id`, when present, must equal the manifest export `id`, and a missing
+root `$id` is allowed because the manifest export `id` is the identity. A
+Schema-only Host Context package is consumed only through `Contract.contexts`:
+
+```yaml
+dependencies:
+  host-context: urn:connectionagent:ca:host-context
+contexts:
+  subject: host-context::urn:connectionagent:ca:context:subject:v1
+```
+
+The alias must be declared, the Schema id must be exported by that package, the
+same Schema may not be declared twice, and each `Procedure.inputs` value must be
+an exact `context.<name>[.<path>]` present in the exported Schema. No validator
+ever requires a Host Context package to export a Capability.
+
+## 4. No digest, no signature
+
+The contract defines **no** `sha256`, `sourceDigest`, `dependencyDigest`,
+`packageDigest`, checksum, signature or trust registry. Exact dependency
+identity is the logical tuple
+
+```text
+(dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget)
+```
+
+plus the immutable snapshot bytes the caller supplies in
+`BuildRequest.resolvedDependencies[].files[]`. A Publisher must not invent a
+digest field to "prove" identity: it would be rejected as an unknown field.
+
+## 5. How the Compiler proves conformance
+
+The Publisher does not need a special Compiler mode. Declare the package as a
+resolved dependency and run `Check` (or `Build`):
+
+```json
+{
+  "apiVersion": "connectionagent.io/compiler-build-request/2",
+  "languageTarget": "connectionagent.io/v1.6.0",
+  "files": [ ... ],
+  "resolvedDependencies": [{
+    "dependencyId": "mas",
+    "kind": "interface-package",
+    "stablePackageId": "urn:openamsm:mas:tool-contracts",
+    "version": "1.6.0",
+    "publisher": { "id": "urn:openamsm:mas:tool-contracts", "kind": "owner" },
+    "languageTarget": "connectionagent.io/v1.6.0",
+    "interfacePackagePath": "manifest.json",
+    "files": [{ "path": "manifest.json", "bytes": "<base64>" }]
+  }]
+}
+```
+
+A package is consumable exactly when `Check` returns no diagnostics and `Build`
+produces an artifact. Relevant fail-closed codes:
+
+| Code | Meaning |
+|---|---|
+| `API_VERSION_MISMATCH` | not `connectionagent.io/interface-package/2` |
+| `LANGUAGE_TARGET_MISMATCH` | not `connectionagent.io/v1.6.0` |
+| `PACKAGE_IDENTITY_INVALID` | `packageId`, `version` or publisher id/kind invalid |
+| `DEPENDENCY_DUPLICATE` / `DEPENDENCY_SNAPSHOT_MISSING` | dependency edges inconsistent with the declared snapshot |
+| `DEPENDENCY_ID_MISMATCH` | manifest `packageId`/`version` disagree with the resolved snapshot |
+| `DEPENDENCY_PUBLISHER_MISMATCH` | manifest publisher disagrees with the resolved snapshot publisher |
+| `DEPENDENCY_LANGUAGE_TARGET_MISMATCH` | manifest `languageTarget` is not `connectionagent.io/v1.6.0` |
+| `DEPENDENCY_FILE_MISSING` | a manifest `files[].path` is absent from the snapshot bytes |
+| `CONTEXT_SCHEMA_UNDECLARED` | a Context references an undeclared dependency alias |
+| `CONTEXT_SCHEMA_MISMATCH` | Context Schema id, duplicate declaration or export shape invalid |
+| `SOURCE_PATH_INVALID` | `Procedure.inputs` is not an exact declared `context.*` path |
+| `CAPABILITY_CALLABLE_CARDINALITY_INVALID` | a Capability does not have exactly one Callable |
+| `CALLABLE_CAPABILITY_CARDINALITY_INVALID` | a Callable is not claimed by exactly one Capability |
+| `CAPABILITY_UNRESOLVED` | a Capability names a Callable the package does not export |
+| `CAPABILITY_SCHEMA_MISMATCH` | input/output Schema references disagree across exports |
+| `EXPORT_SCHEMA_FILE_MISSING` | a Schema export path is not declared in `files[]` |
+| `EXPORT_INVALID` / `EXPORT_DUPLICATE` / `DUPLICATE_PATH` | export shape or membership invalid |
+| `PATH_INVALID` | non-POSIX or escaping path |
+
+## 6. What this contract does not cover yet
+
+- **OAS3 Source Bundle dependencies.** The `openapi-3.0` dialect is expressible
+  for Schema exports, but an external Source Bundle dependency kind is absent
+  until SR-031 publishes it. Compiler `/2` rejects any dependency `kind` other
+  than `interface-package`.
+- **Provider release acceptance.** A package that passes `Check` is consumable,
+  not "Provider 2.0.0 accepted". G0-06 stays MISSING until the Provider release
+  exists and Compiler 3.0.0 consumes the real package.
+- **Digests, signatures and trust.** Deliberately absent; see §4.
+
+## 7. Machine-readable identity of this contract family
+
+[`contract-package.json`](contract-package.json) lists the five `/2` contracts,
+their `apiVersion` and schema `$id`, the `languageTarget` and the
+`FREEZE_CANDIDATE` status. `internal/api2/contract_package_test.go` fails if the
+index, the schemas or the Go constants disagree, or if a digest field appears.

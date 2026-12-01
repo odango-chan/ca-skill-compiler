@@ -1,0 +1,191 @@
+# CA Skill Compiler — `/2` compiler-owned contracts
+
+**Status: FREEZE CANDIDATE — `PENDING_INDEPENDENT_REVIEW`. Not released, not frozen, and not a substitute for SR-013 approval.**
+
+This directory holds the single Compiler-owned machine contract family for the only
+new language target, CA-SL 1.6.0. The API identities are not chosen here: they are
+already fixed by Next central design (EC02 §5.1.1, SR-013 §5.1). This directory only
+turns those identities into versioned JSON Schema, Go DTO and Golden.
+
+| Contract | `apiVersion` | Schema |
+|---|---|---|
+| BuildRequest | `connectionagent.io/compiler-build-request/2` | `build-request.schema.json` |
+| BuildResult | `connectionagent.io/compiler-build-result/2` | `build-result.schema.json` |
+| DependencyInspection | `connectionagent.io/compiler-dependency-inspection/2` | `dependency-inspection.schema.json` |
+| Runtime Artifact Manifest | `connectionagent.io/compiler-artifact/2` | `artifact-manifest.schema.json` |
+| Interface Package (dependency input) | `connectionagent.io/interface-package/2` | `interface-package.schema.json` |
+
+`languageTarget` is always `connectionagent.io/v1.6.0`. The Compiler product release
+for this contract family is `3.0.0` (EC02 §5.1.1). There is no `v1alpha5` fallback,
+no version dispatch, no alias and no migration path: a request with any other
+`apiVersion` or `languageTarget` fails closed, and every object is
+`additionalProperties: false` so unknown fields are rejected.
+
+The family is also machine-described: [`contract-package.json`](contract-package.json)
+lists the five contracts, their `apiVersion`, schema `$id` and the
+`FREEZE_CANDIDATE` status. A Provider / Publisher consumption guide is in
+[`PROVIDER-HANDOFF.md`](PROVIDER-HANDOFF.md). `internal/api2/contract_package_test.go`
+fails if the index, the schemas and the Go constants disagree, if a schema on disk
+is missing from the index, or if a digest field appears.
+
+`DependencyInspection /2` is a public capability of both the native `skillc2`
+CLI and the `skillc2-wasm` entry point. The real-Chromium harness compares both
+`BuildResult`/artifact bytes and the `DependencyInspection` projection between
+Native and the WASM Worker; there is no Native-only inspection carve-out.
+
+## Normative sources
+
+- Next design snapshot `ca-agent-next@a309537630c7c481208771147c3ea2a318144592`:
+  [EC02 Compiler](https://github.com/odango-chan/ca-agent-next/blob/a309537630c7c481208771147c3ea2a318144592/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/EC02-Compiler/Compiler%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
+  §5.1.1, §5.2, §5.3, §6, §10; [SR-013](https://github.com/odango-chan/ca-agent-next/blob/a309537630c7c481208771147c3ea2a318144592/docs/SR/SR-013-Compiler%E5%B7%B2%E6%A3%80%E6%9F%A5when%E4%B8%8E%E5%8F%91%E5%B8%83%E4%BA%A7%E7%89%A9.md)
+  §5–§8, §13.
+- CA-SL 1.6.0 Publisher release `ca-sl-1.6.0` (`ce6301fd83f7e214044c7c13c3dcc400a6ec0b95`):
+  `contracts/ca-sl-1.6.0/author-profile.json` and the four author-structure Schemas.
+- MAS Owner 1.6.0 release `owner-mas-1.6.0` (tag commit `989e064cc02d4851d1e334a226bbcfd37524d5a3`):
+  a *source* for a Publisher-produced Interface Package. The Owner `/2` Schemas under
+  its `publication/` directory are the Owner's own DTOs and are **not** reused as
+  Compiler `/2` DTOs.
+
+## No digest, no signature
+
+These contracts deliberately define **no** `sha256`, `sourceDigest`,
+`dependencyDigest`, `packageDigest`, checksum, signature or trust registry. That is
+a design decision, not an omission (SR-013 §5.3). Exact dependency identity is the
+logical tuple:
+
+```text
+(dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget)
+```
+
+plus the immutable snapshot bytes supplied by the caller. The Compiler never fetches,
+resolves a floating version, or recomputes a content digest to "prove" identity. The
+Owner release package does carry its own `sha256` fields; those belong to the Owner's
+publication contract and must not be copied into Compiler outputs.
+
+## Dependency model
+
+The Skill author writes only an alias and a stable package id
+(`dependencies: {mas: urn:openamsm:mas:tool-contracts}`), never a version, URL,
+branch, Callable id or backend operation id. `BuildRequest.resolvedDependencies[]`
+pins the exact snapshot the caller resolved. The Compiler:
+
+1. requires one resolved snapshot per declared alias;
+2. requires the snapshot `stablePackageId`, `version` and `publisher` (`id` and
+   `kind`) to equal the Interface Package manifest values, and the manifest
+   `languageTarget` to equal `connectionagent.io/v1.6.0`;
+3. reads the Interface Package manifest named by `interfacePackagePath` from that
+   snapshot and requires every manifest `files[].path` to exist in the snapshot;
+4. rejects any `kind` other than `interface-package` — OAS3 Source Bundle
+   dependencies remain BLOCKED on SR-031 and are **not** guessed here.
+
+An Interface Package is produced by the Publisher (`ca-client-tools`), not by the
+Owner or Provider directly (EC02 §5.1.1). A Schema-only Interface Package exports
+schemas and nothing else: zero Capability and zero Callable exports are legal and
+must not be read as "no schema dependencies". Such a package must export at least
+one `schema` and must not export `evidenceGuarantee`; an empty package, an
+evidence-only package and a schema+evidence package are rejected, never
+misreported as schema-only.
+
+When several Skills in one BuildRequest reference the same dependency identity,
+their closure projections are unioned (Callable and Schema exports merged and
+sorted). A conflicting identity tuple or export identity for the same alias
+fails the Build.
+
+### Context dependencies
+
+`Contract.contexts` maps a Context name to `<alias>::<schemaId>`:
+
+```yaml
+dependencies:
+  host-context: urn:connectionagent:ca:host-context
+contexts:
+  subject: host-context::urn:connectionagent:ca:context:subject:v1
+```
+
+The alias must be declared by the same Contract and the snapshot must export that
+exact Schema id. The same Context Schema may not be declared twice, and a
+`Procedure.inputs` value must be an exact `context.<name>[.<path>]` whose path
+exists in the exported Schema (local `$ref` closure included). A Context
+dependency never creates a Capability grant or Callable binding, and a Schema-only
+dependency is never required to export a Capability.
+
+### Request Schema lowering
+
+The frozen `/2` artifact carries a proto2 input descriptor generated from the
+validated local G.4 closure. The exact lowering rules are:
+
+- `[T, "null"]` is the only admitted union and the order is strict; `[null, T]`
+  and every other order/multiplicity fail closed. Missing or unsupported `type`
+  never degrades to `string`.
+- Optional scalar/message fields keep proto2 presence. An optional array is
+  lowered to a presence wrapper message with one repeated `items` field, so
+  absent, empty and non-empty remain distinguishable on the wire. Required
+  arrays stay plain repeated fields.
+- A nullable `[T, "null"]` field is a proto2 wrapper with oneof
+  `state { T value = 1; bool is_null = 2; }`. Nullable array items get one such
+  wrapper per element; nested arrays get a list message.
+- Local G.4 `$ref` (exact `$id` or package-relative path) is expanded from the
+  validated closure. `$ref` with assertion siblings, unsupported fragments,
+  unresolved targets and cycles fail before an artifact is produced.
+- Relative references are normalized as POSIX URI-references (`path.Clean`)
+  against the referring file, and must stay inside the Skill package or the
+  dependency snapshot. `../` moves to the parent directory; it is never removed
+  textually. Scheme/authority/query/fragment, absolute paths and root escape are
+  rejected by the same resolver used by the G.4 validator, CEL input builder and
+  Context resolver.
+
+A successful BuildResult keeps non-blocking warning diagnostics (for example an
+unused resolved snapshot); only `severity=error` blocks output. A failed
+BuildResult carries neither output files nor a dependency closure.
+
+## Artifact layout
+
+The layout is the frozen candidate from SR-013 §5.2 / EC02 §5.2:
+
+```text
+manifest.json
+skills/<skill-name>/compiled/procedure.json
+skills/<skill-name>/compiled/ingress-links.json
+skills/<skill-name>/compiled/request-schema/descriptor.json
+skills/<skill-name>/compiled/request-schema/g4/root.json
+skills/<skill-name>/compiled/request-schema/g4/resources/<resource>.json
+skills/<skill-name>/compiled/when.checked.pb
+skills/<skill-name>/compiled/when.types.pb
+```
+
+`when.*.pb` exists only for a Skill that declares `when`. Local G.4 roots and their
+local `$ref` closure are normalized into artifact files. An external OAS3 root is a
+single-`$ref` alias and is represented in the manifest by dependency identity, source
+file and JSON Pointer; the original YAML is never copied, projected or listed as a
+Compiler output file.
+
+A Skill that declares `Contract.contexts` records the checked mapping in
+`skills[].contextBindings[]` (`name`, `dependencyId`, `stablePackageId`, `schemaId`,
+`dialect`, `schemaPath`, optional `pointer`). Runtime resolves
+`context.<name>` through that binding to the exact Schema export listed in
+`dependencyClosure[].schemaExports[]`; it never guesses the mapping from a name.
+
+## Open decisions for independent review
+
+These are explicitly recorded rather than silently assumed:
+
+1. **`validationScope.status`.** The v1alpha5 manifest uses
+   `FULL_LANGUAGE_VALIDATION`. This family uses `STATIC_LANGUAGE_VALIDATION` and
+   requires a non-empty `notValidated[]` so the manifest can never imply runtime or
+   product qualification. Reviewers should confirm the naming.
+2. **OAS3 Source Bundle dependency kind.** Deliberately absent from the frozen
+   surface until SR-031 publishes the Source Bundle. Adding it later is an additive
+   schema change, not a compatibility path.
+3. **Owner real-package consumption.** `owner-mas-1.6.0` is a real release, but the
+   Compiler consumes Publisher-produced Interface Packages. Verifying the Owner
+   22/22 binding therefore needs either a Publisher 1.6.0 Interface Package or a
+   fixture explicitly derived from the real release and marked `TEST_FIXTURE_ONLY`.
+   This is a cross-repo dependency on the Publisher, not on the Compiler's own work.
+4. **`when.sourcePath`** is constrained to
+   `skills/<skill>/assurance/contract.yaml`, matching the unique author location.
+5. **Golden ownership.** The 24 declared CA-SL goldens are not all Compiler-static:
+   event-payload validation and `EXCLUDE_NO_FALLBACK` belong to the Host runtime.
+   See the Next gate matrix record for the proposed split.
+
+Until independent review returns, these files are a **freeze candidate**: downstream
+Provider 2.0.0 must not treat them as a released consumption contract.
