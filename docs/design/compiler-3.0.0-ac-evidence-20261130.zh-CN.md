@@ -90,7 +90,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC | 状态 | 证据 | 未满足项 |
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
-| AC-013-02 | **PARTIAL（第五轮整改完成，待独立复评确认；不自称 PASS）** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence **与 nonNull**（required-but-nullable ancestor 拒绝）；阶段级 Producer 可用性；来源 snapshot index；**`inputs.<name>` 键名修正**；Predicate 本地 Schema G.4 门禁；Predicate Evidence shape/参数校验；参数绑定与签名；24 项 Golden 已在 CI 实际执行 | 第四轮复评 R4-P1-01～03 已实现但尚未经独立复评确认；Script Registry 输入 Schema 绑定、Evidence guarantee 归属仍未实现并在 `validationScope.notValidated` 声明 |
+| AC-013-02 | **PARTIAL（第七轮确认 Runtime 重复输入 P1 已关闭；不自称 PASS）** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence **与 nonNull**（required-but-nullable ancestor 拒绝）；阶段级 Producer 可用性；来源 snapshot index；**`inputs.<name>` 键名修正**；Predicate 本地 Schema G.4 门禁；Predicate Evidence shape/参数校验；参数绑定与签名；R4-P1-01～03 与 R5-P1-01 已由第六轮独立复评确认关闭；第七轮确认 0 P1；24 项 Golden 已在 CI 实际执行 | Script Registry 输入 Schema 绑定、Predicate Evidence guarantee 归属仍未实现，并在 `validationScope.notValidated` 声明；因此 AC-013-02 继续 PARTIAL |
 | AC-013-03 | **冻结候选（第五轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **Manifest 自校验 + 重复 pinned alias / 重复 Context name / 重复 dependencyClosure fail-closed**、**完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
@@ -264,10 +264,26 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 - 不在独立复评确认前把 AC-013-02 记为 PASS；第三轮复评后已下调为 PARTIAL。
 - 不声称 Artifact /2 已冻结或 `contextBindings[]` 已定稿。
 
-## 7. 复评请求（GPT-6.2 / GPT-6）
+## 7. 历史复评请求与最终定向复评
 
-1. 第七轮只新增 `TestRuntimeRejectsDuplicateContextBinding` 的 dialect 子例，代码实现与 `aa21ce3` 相同；重复 Context 的 pointer / path / dialect / identical 四类负例是否已覆盖 Runtime 唯一性矩阵。
-2. Next PR #176 是否已消除第六轮 P2：SR-004 v0.2.36 §4.1/§4.2 的 CA-SL 发布状态、SR 总索引 v0.3.121 的轮次、SR-013 v0.2.54 对 EC02 v0.2.28 的引用，以及两个 PR 描述。
-3. R5-P1-01 与 R4-P1-01～03、P1-10～P1-13、P2-10/11/13 是否确认保持关闭，且本轮未引入新的运行时行为变化。
-4. `tests/runtime` 作为 consumer 复核证据的边界（ca-runtime 真实集成仍缺）是否继续可接受。
-5. 24 项 Golden 的 12/5/7 归属与 Owner `NOT_RUN` 边界是否继续可接受。
+### 7.1 第七轮历史复评请求（已完成；仅供追溯，不作为当前待办）
+
+1. 第七轮新增 `TestRuntimeRejectsDuplicateContextBinding` 的 dialect 子例；pointer / path / dialect / identical 四类重复 Context 负例已补齐并通过验证。
+2. Next PR #176 第六轮 P2（SR-004 发布状态、SR 总索引轮次、SR-013 对 EC02 的引用及 PR 描述）已整改并经第七轮复核。
+3. R5-P1-01 与 R4-P1-01～03、P1-10～P1-13、P2-10/11/13 的关闭状态已按对应轮次证据复核；第七轮未发现新增 P1。
+4. `tests/runtime` 作为 Compiler consumer 复核证据的边界已明确；ca-runtime 真实集成仍未执行，不将前者冒充后者。
+5. 24 项 Golden 仍按 12 PASS / 5 NOT_APPLICABLE_HOST / 7 BLOCKED_SR031 分类；Owner 私有包仍为 `SKIPPED / NOT_RUN`。
+
+### 7.2 当前最终定向复评范围
+
+1. 确认 §3 的 AC-013-02 当前状态已同步第六、七轮独立复评：Runtime 重复输入 P1 已关闭；AC 仍为 PARTIAL，未满足项仅按实际未实现边界记录。
+2. 确认 §7.1 的历史请求已归档，不再被误读为当前待办。
+3. 确认 Compiler 实施证据入口不改变 SR-013 / SR-029 的独立设计评审状态。
+4. 保持 `tests/runtime` 与 ca-runtime 真实集成的证据边界、Golden 12/5/7 分类及 Owner `NOT_RUN` 状态。
+5. 不将 Artifact `/2`、`contextBindings[]`、Compiler 3.0.0 或相关 Provider / Package 的未冻结、未验收、未发布状态升级。
+
+## 8. 修订记录
+
+| 日期 | 修改前 Head | 章节 | 修改内容 | 原因 |
+|---|---|---|---|---|
+| 2026-12-01 | `2edf723c554211c712c7c54d9cc2c92334ea50ef` | §3、§7、§8 | 将 AC-013-02 当前状态同步至第六、七轮独立复评结论；明确 Runtime P1 已关闭而 AC 仍 PARTIAL 的未实现原因；将第七轮复评请求归档为历史记录并列出最终定向复评范围 | 最终定向复评发现活动 AC 表与后续评审记录时点不一致，且已完成请求仍显示为当前待办 |
