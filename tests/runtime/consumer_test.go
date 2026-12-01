@@ -223,6 +223,70 @@ func TestRuntimeRecoversSameContextNamePerSkill(t *testing.T) {
 	}
 }
 
+func TestRuntimeRejectsDuplicatePinnedSnapshotAlias(t *testing.T) {
+	spec := defaultSpec()
+	artifact := buildArtifact(t, skillFiles("demo", spec.alias, spec.packageID), spec)
+	manifest := decodeManifest(t, artifact)
+
+	// A second snapshot with the same alias but a different version must be
+	// rejected regardless of input order instead of last-one-wins.
+	drifted := spec
+	drifted.version = "2.0.1"
+	first := consumerSnapshot(t, spec)
+	second := consumerSnapshot(t, drifted)
+	for _, snapshots := range [][]sl16.Snapshot{{first, second}, {second, first}} {
+		_, diagnostics := sl16.RecoverContextBindings(manifest, snapshots)
+		if !hasCode(diagnostics, "DEPENDENCY_ID_MISMATCH") {
+			t.Fatalf("duplicate pinned snapshot alias accepted: %+v", diagnostics)
+		}
+	}
+}
+
+func TestRuntimeRejectsDuplicateContextBinding(t *testing.T) {
+	spec := defaultSpec()
+	artifact := buildArtifact(t, skillFiles("demo", spec.alias, spec.packageID), spec)
+	manifest := decodeManifest(t, artifact)
+	original := manifest.Skills[0].ContextBindings[0]
+
+	cases := []struct {
+		name      string
+		duplicate api2.ContextBinding
+	}{
+		{"identical binding", original},
+		{"same identity, different pointer", func() api2.ContextBinding {
+			copy := original
+			copy.Pointer = "#/components/schemas/Other"
+			return copy
+		}()},
+		{"same identity, different path", func() api2.ContextBinding {
+			copy := original
+			copy.SchemaPath = "other.json"
+			return copy
+		}()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := decodeManifest(t, artifact)
+			candidate.Skills[0].ContextBindings = append(candidate.Skills[0].ContextBindings, tc.duplicate)
+			if _, diagnostics := sl16.RecoverContextBindings(candidate, []sl16.Snapshot{consumerSnapshot(t, spec)}); !hasCode(diagnostics, "CONTEXT_SCHEMA_MISMATCH") {
+				t.Fatalf("duplicate Context binding accepted: %+v", diagnostics)
+			}
+		})
+	}
+}
+
+func TestRuntimeRejectsDuplicateDependencyClosure(t *testing.T) {
+	spec := defaultSpec()
+	artifact := buildArtifact(t, skillFiles("demo", spec.alias, spec.packageID), spec)
+	manifest := decodeManifest(t, artifact)
+	duplicate := manifest.DependencyClosure[0]
+	duplicate.Version = "2.0.1"
+	manifest.DependencyClosure = append(manifest.DependencyClosure, duplicate)
+	if _, diagnostics := sl16.RecoverContextBindings(manifest, []sl16.Snapshot{consumerSnapshot(t, spec)}); !hasCode(diagnostics, "DEPENDENCY_DUPLICATE") {
+		t.Fatalf("duplicate dependencyClosure entry accepted: %+v", diagnostics)
+	}
+}
+
 func TestRuntimeRejectsDuplicateContextInsideSkill(t *testing.T) {
 	spec := defaultSpec()
 	artifact := buildArtifact(t, skillFiles("demo", spec.alias, spec.packageID), spec)

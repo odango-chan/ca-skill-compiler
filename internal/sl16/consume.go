@@ -37,13 +37,27 @@ type RecoveredContext struct {
 // the exact exported Schema root for each Skill's Context names:
 // map[skillName]map[contextName]RecoveredContext.
 func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot) (map[string]map[string]RecoveredContext, []api2.Diagnostic) {
+	// Validate the manifest before projecting it into lookup maps: duplicate
+	// dependencyClosure entries and duplicate Context names must fail closed
+	// rather than be silently overwritten or ignored.
+	if manifestDiagnostics := api2.ValidateArtifactManifest(manifest); len(manifestDiagnostics) > 0 {
+		return nil, manifestDiagnostics
+	}
 	diagnostics := []api2.Diagnostic{}
 	byAlias := map[string]Snapshot{}
 	for _, snapshot := range snapshots {
+		if _, exists := byAlias[snapshot.Alias]; exists {
+			diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_ID_MISMATCH", snapshot.Alias, "duplicate pinned snapshot alias"))
+			return nil, diagnostics
+		}
 		byAlias[snapshot.Alias] = snapshot
 	}
 	closure := map[string]api2.Dependency{}
 	for _, dependency := range manifest.DependencyClosure {
+		if _, exists := closure[dependency.DependencyID]; exists {
+			diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_DUPLICATE", dependency.DependencyID, "duplicate dependencyClosure entry"))
+			return nil, diagnostics
+		}
 		closure[dependency.DependencyID] = dependency
 	}
 	recovered := map[string]map[string]RecoveredContext{}
@@ -53,11 +67,9 @@ func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot
 		}
 		contexts := recovered[skill.Name]
 		for _, binding := range skill.ContextBindings {
-			if existing, ok := contexts[binding.Name]; ok {
-				if existing.DependencyID != binding.DependencyID || existing.SchemaID != binding.SchemaID {
-					diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name,
-						"Skill "+skill.Name+" binds Context name to different Schemas"))
-				}
+			if _, exists := contexts[binding.Name]; exists {
+				diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name,
+					"Skill "+skill.Name+" declares the same Context name more than once"))
 				continue
 			}
 			dependency, ok := closure[binding.DependencyID]
