@@ -166,13 +166,23 @@ normalized. The OAS3 root and every reachable Schema export are recorded in
 `dependencyId + sourceFile + pointer` with `dialect: openapi-3.0`, and enter
 `dependencyClosure[].schemaExports[]`.
 
-`when` typing for an external OAS3 root is limited to the event-only form. A
-`when` that reads `input` fails closed (`CEL_INVALID`) because the CEL input
-descriptor lowering is a G.4-only pass; the obligation is declared as
-`external-oas3-request-schema-cel-input-descriptor` in `validationScope.notValidated`
-rather than approximated. For any Artifact that contains an external root,
-`validationScope.validatedPasses[]` additionally lists
-`ca-sl-1.6.0.oas3-request-schema-link`.
+`when` typing for an external OAS3 root is supported for both forms. The event-only
+form uses the event environment. A `when` that reads `input` is typed by analysing
+the pinned OAS 3.0 Schema Object closure with the same presence model as the local
+G.4 path (SR-013 07d): `anyOf` / `oneOf` expose a field only when every branch
+declares it with the same lowerable type (unconditional only when every branch
+requires it), `allOf` combines by intersection, `nullable: true` keeps the EC02
+three-state wrapper, optional fields need a `has()` guard, and a field whose type
+conflicts across branches fails closed. The Compiler still never copies, rewrites
+or projects the pinned document; the typing exists only in the generated
+descriptor. Such an Artifact lists `ca-sl-1.6.0.oas3-when-input-typing` in
+`validationScope.validatedPasses[]`.
+
+The snapshot-less `Check` pass cannot type an external `input` reference, so it
+reports that boundary explicitly; Build and the snapshot-aware `CheckRequest` entry
+(the `skillc2 check` CLI) run the link pass with the resolved snapshots and type the
+expression exactly as Build does. A typing failure fails the Build closed: no
+Artifact is emitted with an approximated input type.
 
 Runtime recovery is symmetric: given only the Artifact bytes plus the pinned
 snapshots, `RecoverRequestSchemaRoots` re-checks the dependency identity tuple,

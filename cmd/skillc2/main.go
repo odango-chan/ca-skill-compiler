@@ -86,21 +86,14 @@ func runCheck(request api2.BuildRequest, stdout io.Writer) int {
 		writeResult(stdout, failed(diagnostics...))
 		return 1
 	}
-	files := map[string][]byte{}
-	for _, file := range request.Files {
-		files[file.Path] = file.Bytes
-	}
-	_, diagnostics := sl16.Check(files)
+	// CheckRequest is snapshot-aware: it also resolves dependency snapshots so an
+	// external OpenAPI 3.0 input-typed when is typed exactly as Build types it.
+	_, diagnostics := sl16.CheckRequest(request)
 	result := api2.BuildResult{
 		APIVersion: api2.BuildResultAPIVersion, Success: len(diagnostics) == 0,
 		Diagnostics: []api2.Diagnostic{}, DependencyClosure: []api2.Dependency{}, OutputFiles: []api2.OutputFile{},
 	}
-	for _, diagnostic := range diagnostics {
-		result.Diagnostics = append(result.Diagnostics, api2.Diagnostic{
-			Severity: diagnostic.Severity, Phase: diagnostic.Phase, Code: diagnostic.Code,
-			Path: diagnostic.Path, Line: diagnostic.Line, Column: diagnostic.Column, Message: diagnostic.Message,
-		})
-	}
+	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	writeResult(stdout, result)
 	if result.Success {
 		return 0

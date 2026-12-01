@@ -190,6 +190,19 @@ func linkExternalRequestSchema(skill *CheckedSkill, resolved []resolvedSnapshot)
 		ExportID: export.ID, SourceFile: export.Path, Pointer: export.Pointer,
 		Resources: resources,
 	}
+	// An input-typed when over an external root is compiled here, where the
+	// pinned snapshot and the exact Schema export are available. The
+	// snapshot-less Check pass defers this step to the Build/CheckRequest
+	// pipeline. A typing failure fails the Build closed: there is no artifact
+	// with an approximated input type.
+	if skill.Contract != nil && skill.Contract.When != nil && expressionReferencesInput(skill.Contract.When.Expr) {
+		program, whenDiagnostics := CompileOAS3InputWhen(
+			skill.Contract.When.Expr, index, root, export.Path, skill.Name, skill.Contract.When.Ref)
+		diagnostics = append(diagnostics, whenDiagnostics...)
+		if program != nil {
+			skill.When = program
+		}
+	}
 	closure := []PackageClosure{{
 		Alias: selected.snapshot.Alias, StablePackageID: selected.snapshot.StablePackageID,
 		Version: selected.snapshot.Version, Publisher: selected.snapshot.Publisher,

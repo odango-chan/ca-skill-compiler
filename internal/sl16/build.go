@@ -18,6 +18,48 @@ import (
 	yaml "github.com/odango-chan/ca-skill-compiler/internal/compiler/yamlast"
 )
 
+// CheckRequest is the snapshot-aware static entry point: the package passes plus
+// the link passes that need the resolved dependency snapshots (external OpenAPI
+// 3.0 requestSchema links and their input-typed when programs). It produces no
+// artifact and is what the `check` CLI runs, so a snapshot-aware static check and
+// Build cannot disagree about diagnostics.
+func CheckRequest(request api2.BuildRequest) (*CheckResult, []api2.Diagnostic) {
+	if diagnostics := api2.ValidateBuildRequest(request); apiHasError(diagnostics) {
+		return nil, diagnostics
+	}
+	files := map[string][]byte{}
+	for _, file := range request.Files {
+		files[file.Path] = file.Bytes
+	}
+	checkResult, checkDiagnostics := check(files, true)
+	diagnostics := convertDiagnostics(checkDiagnostics)
+	if hasError(checkDiagnostics) {
+		return checkResult, sortedAPIDiagnostics(diagnostics)
+	}
+	snapshots := snapshotsFromRequest(request)
+	for _, checked := range checkResult.Skills {
+		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
+			continue
+		}
+		_, _, _, linkDiagnostics := LinkCapabilities(checked, snapshots)
+		diagnostics = append(diagnostics, convertDiagnostics(linkDiagnostics)...)
+	}
+	return checkResult, sortedAPIDiagnostics(diagnostics)
+}
+
+func sortedAPIDiagnostics(diagnostics []api2.Diagnostic) []api2.Diagnostic {
+	sort.SliceStable(diagnostics, func(i, j int) bool {
+		if diagnostics[i].Code != diagnostics[j].Code {
+			return diagnostics[i].Code < diagnostics[j].Code
+		}
+		if diagnostics[i].Path != diagnostics[j].Path {
+			return diagnostics[i].Path < diagnostics[j].Path
+		}
+		return diagnostics[i].Message < diagnostics[j].Message
+	})
+	return diagnostics
+}
+
 // Build compiles one /2 BuildRequest into a BuildResult.
 func Build(request api2.BuildRequest) api2.BuildResult {
 	_, result := buildOnce(request)
@@ -37,7 +79,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 	for _, file := range request.Files {
 		files[file.Path] = file.Bytes
 	}
-	checkResult, checkDiagnostics := Check(files)
+	checkResult, checkDiagnostics := check(files, true)
 	if hasError(checkDiagnostics) {
 		return nil, failedResult(convertDiagnostics(checkDiagnostics))
 	}
@@ -54,6 +96,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		OutputFiles:       []api2.OutputFile{},
 	}
 	externalOAS3RequestSchema := false
+	externalOAS3WhenInput := false
 	for _, checked := range checkResult.Skills {
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
@@ -61,6 +104,9 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		bindings, contexts, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
 		if checked.RequestSchema != nil && checked.RequestSchema.Dialect == "openapi-3.0" {
 			externalOAS3RequestSchema = true
+			if checked.When != nil && checked.When.InputReferenced {
+				externalOAS3WhenInput = true
+			}
 		}
 		if hasError(linkDiagnostics) {
 			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(linkDiagnostics)...)
@@ -78,7 +124,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 			artifactFiles[path] = data
 		}
 	}
-	manifest.ValidationScope = validationScope(externalOAS3RequestSchema)
+	manifest.ValidationScope = validationScope(externalOAS3RequestSchema, externalOAS3WhenInput)
 	if len(manifest.Skills) == 0 {
 		return nil, failedResult([]api2.Diagnostic{{
 			Severity: "error", Phase: "C_STATIC", Code: "TARGET_MISSING",
@@ -191,7 +237,7 @@ func VerifyArtifact(request api2.BuildRequest, artifact map[string][]byte) []api
 	return diagnostics
 }
 
-func validationScope(externalOAS3RequestSchema bool) api2.ValidationScope {
+func validationScope(externalOAS3RequestSchema, externalOAS3WhenInput bool) api2.ValidationScope {
 	validatedPasses := []string{
 		"ca-sl-1.6.0.author-structure",
 		"ca-sl-1.6.0.g4-request-schema",
@@ -214,12 +260,14 @@ func validationScope(externalOAS3RequestSchema bool) api2.ValidationScope {
 		"predicate-evidence-guarantee-link",
 	}
 	if externalOAS3RequestSchema {
-		// The external OAS3 link pass really executed for this artifact. The CEL
-		// input descriptor is still G.4-only, so a when that reads input on an
-		// external root fails closed at Check and the obligation is declared
-		// here instead of being silently approximated.
+		// The external OAS3 link pass really executed for this artifact.
 		validatedPasses = append(validatedPasses, "ca-sl-1.6.0.oas3-request-schema-link")
-		notValidated = append(notValidated, "external-oas3-request-schema-cel-input-descriptor")
+	}
+	if externalOAS3WhenInput {
+		// An input-typed when was compiled against the pinned OAS 3.0 closure:
+		// the 07d typing (composition intersection, optional/nullable presence)
+		// actually ran instead of failing closed.
+		validatedPasses = append(validatedPasses, "ca-sl-1.6.0.oas3-when-input-typing")
 	}
 	return api2.ValidationScope{
 		Status:          "STATIC_LANGUAGE_VALIDATION",

@@ -82,24 +82,31 @@ function inspectionRequest() {
   };
 }
 
-function externalOAS3Request() {
+function externalOAS3Request(controllerWhen) {
   // An external OpenAPI 3.0 requestSchema root: the artifact records a pinned
   // dependency reference instead of a copied OAS3 document, so Native/WASM must
   // agree byte-for-byte on the descriptor, manifest and dependency closure too.
+  // `controllerWhen=true` additionally reads the input, which makes the external
+  // OAS 3.0 CEL input typing (07d) part of the byte comparison.
+  const schemas = {
+    SmContextCreateData: {
+      type: 'object',
+      required: ['supi'],
+      properties: { supi: { type: 'string' }, ue: { $ref: '#/components/schemas/Ue' } },
+    },
+    Ue: { type: 'object', properties: { supi: { type: 'string' } } },
+  };
+  if (controllerWhen) {
+    schemas.SmContextCreateData.properties.requestType = {
+      type: 'string', enum: ['INITIAL_REQUEST', 'UPDATE_REQUEST'],
+    };
+    schemas.SmContextCreateData.properties.optionalNote = { type: 'string', nullable: true };
+  }
   const source = JSON.stringify({
     openapi: '3.0.3',
     info: { title: 'SM Context', version: '1.0.0' },
     paths: {},
-    components: {
-      schemas: {
-        SmContextCreateData: {
-          type: 'object',
-          required: ['supi'],
-          properties: { supi: { type: 'string' }, ue: { $ref: '#/components/schemas/Ue' } },
-        },
-        Ue: { type: 'object', properties: { supi: { type: 'string' } } },
-      },
-    },
+    components: { schemas },
   });
   const manifest = {
     apiVersion: 'connectionagent.io/interface-package/2',
@@ -121,7 +128,10 @@ function externalOAS3Request() {
   };
   const files = {
     'skills/demo/SKILL.md': '---\nname: demo\ndescription: demo\n---\n',
-    'skills/demo/assurance/contract.yaml': 'dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\nwhen: "event.type == \'nsmf.create-sm-context\'"\n',
+    'skills/demo/assurance/contract.yaml': 'dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\nwhen: "' +
+      (controllerWhen
+        ? "event.type == 'nsmf.create-sm-context' && has(input.requestType) && input.requestType == 'INITIAL_REQUEST' && has(input.optionalNote) && input.optionalNote != null"
+        : "event.type == 'nsmf.create-sm-context'") + '"\n',
     'skills/demo/assurance/procedure.yaml': 'start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n',
     'skills/demo/schemas/req.schema.yaml': '$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\n',
   };
@@ -347,7 +357,8 @@ async function main() {
   writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
 
   const g4Run = await compareBuild(nativeExe, buildRequest(), 'g4');
-  const oas3Run = await compareBuild(nativeExe, externalOAS3Request(), 'oas3');
+  const oas3Run = await compareBuild(nativeExe, externalOAS3Request(false), 'oas3');
+  const oas3WhenRun = await compareBuild(nativeExe, externalOAS3Request(true), 'oas3-when');
   const wasmResult = g4Run.wasmResult;
   const allPaths = g4Run.paths;
   const buildRun = g4Run.buildRun;
@@ -375,6 +386,8 @@ async function main() {
     transportBytes: buildRun.transportBytes,
     oas3Files: [...oas3Run.paths].sort(), oas3OutputFiles: oas3Run.wasmResult.outputFiles.length,
     oas3TransportBytes: oas3Run.buildRun.transportBytes,
+    oas3WhenFiles: [...oas3WhenRun.paths].sort(), oas3WhenOutputFiles: oas3WhenRun.wasmResult.outputFiles.length,
+    oas3WhenTransportBytes: oas3WhenRun.buildRun.transportBytes,
     inspectDependencies: wasmInspection.dependencies.length,
     inspectTransportBytes: inspectRun.transportBytes,
   }));

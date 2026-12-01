@@ -100,6 +100,73 @@ func TestCLIEndToEndCheckBuildVerify(t *testing.T) {
 	}
 }
 
+func TestCLICheckIsSnapshotAware(t *testing.T) {
+	// An external OAS 3.0 requestSchema root with an input-typed when can only be
+	// typed with the pinned snapshot; `check` must behave exactly like Build's
+	// static phase instead of reporting the snapshot-less boundary.
+	packageFiles := map[string]string{
+		"skills/demo/SKILL.md":                 "---\nname: demo\ndescription: demo\n---\n",
+		"skills/demo/assurance/contract.yaml":  "dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\nwhen: \"has(input.requestType) && input.requestType == 'INITIAL_REQUEST'\"\n",
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  "$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\n",
+	}
+	source := `{"components": {"schemas": {"SmContextCreateData": {"type": "object", "required": ["supi"], "properties": {"supi": {"type": "string"}, "requestType": {"type": "string", "enum": ["INITIAL_REQUEST"]}}}}}}`
+	manifest := map[string]any{
+		"apiVersion":     api2.InterfacePackageAPIVersion,
+		"packageId":      "urn:example:3gpp:common",
+		"version":        "1.0.0",
+		"languageTarget": api2.LanguageTarget,
+		"publisher":      map[string]any{"id": "urn:example:publisher:3gpp", "kind": "3gpp-common"},
+		"dependencies":   []any{},
+		"exports": []any{map[string]any{
+			"kind": "schema", "id": "urn:example:3gpp:SmContextCreateData",
+			"owner": "urn:example:publisher:3gpp", "dialect": "openapi-3.0",
+			"path": "TS29502.json", "pointer": "#/components/schemas/SmContextCreateData",
+		}},
+		"files": []any{map[string]any{"path": "TS29502.json"}},
+	}
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	request := api2.BuildRequest{
+		APIVersion: api2.BuildRequestAPIVersion, LanguageTarget: api2.LanguageTarget,
+		Files: []api2.SourceFile{},
+		ResolvedDependencies: []api2.ResolvedDependency{{
+			DependencyID: "tgpp-common", Kind: api2.DependencyKindInterfacePackage,
+			StablePackageID: "urn:example:3gpp:common", Version: "1.0.0",
+			Publisher:      api2.Publisher{ID: "urn:example:publisher:3gpp", Kind: "3gpp-common"},
+			LanguageTarget: api2.LanguageTarget, InterfacePackagePath: "manifest.json",
+			Files: []api2.SnapshotFile{
+				{Path: "manifest.json", Bytes: manifestBytes},
+				{Path: "TS29502.json", Bytes: []byte(source)},
+			},
+		}},
+	}
+	for path, content := range packageFiles {
+		request.Files = append(request.Files, api2.SourceFile{Path: path, Bytes: []byte(content)})
+	}
+	raw, err := json.Marshal(request)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	requestPath := writeRequest(t, raw)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"check", "--request", requestPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("snapshot-aware check exited %d: %s %s", code, stdout.String(), stderr.String())
+	}
+
+	// Without the pinned dependency the same package fails closed.
+	request.ResolvedDependencies = []api2.ResolvedDependency{}
+	raw, _ = json.Marshal(request)
+	requestPath = writeRequest(t, raw)
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check", "--request", requestPath}, &stdout, &stderr); code != 1 {
+		t.Fatalf("check without pinned snapshot exited %d, want 1: %s", code, stdout.String())
+	}
+}
+
 func TestCLIRejectsLegacyRequestAndExistingOutput(t *testing.T) {
 	legacy := api2.BuildRequest{
 		APIVersion:           "connectionagent.io/compiler-build-request/v1alpha5",

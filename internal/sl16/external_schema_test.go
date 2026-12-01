@@ -9,6 +9,7 @@ package sl16
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -240,8 +241,8 @@ func TestExternalRequestSchemaBuildArtifact(t *testing.T) {
 	if !containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-request-schema-link") {
 		t.Fatalf("validatedPasses = %+v", manifest.ValidationScope.ValidatedPasses)
 	}
-	if !containsString(manifest.ValidationScope.NotValidated, "external-oas3-request-schema-cel-input-descriptor") {
-		t.Fatalf("notValidated = %+v", manifest.ValidationScope.NotValidated)
+	if containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-when-input-typing") {
+		t.Fatalf("an event-only when claimed the input-typing pass: %+v", manifest.ValidationScope.ValidatedPasses)
 	}
 
 	second, secondResult := BuildFiles(request)
@@ -343,29 +344,130 @@ func TestExternalRequestSchemaKeepsOpenObjectOpen(t *testing.T) {
 	}
 }
 
-func TestExternalRequestSchemaInputWhenFailsClosed(t *testing.T) {
+func TestExternalRequestSchemaInputWhenBuildsAgainstPinnedClosure(t *testing.T) {
 	packageFiles := assurancePackage(externalContractInputWhen, map[string]string{
 		"skills/demo/assurance/procedure.yaml": minimalProcedure,
 		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
 	})
+	// The snapshot-less Check cannot type an external OAS 3.0 input; it reports
+	// the precise boundary instead of approximating the type.
 	_, diagnostics := Check(packageFiles)
 	if !codes(diagnostics)["CEL_INVALID"] {
-		t.Fatalf("external input-typed when accepted: %+v", diagnostics)
+		t.Fatalf("snapshot-less Check accepted an external input-typed when: %+v", diagnostics)
 	}
 	for _, diagnostic := range diagnostics {
-		if diagnostic.Code == "CEL_INVALID" && !strings.Contains(diagnostic.Message, "not implemented") {
-			t.Fatalf("input-when failure is not the explicit boundary: %+v", diagnostic)
+		if diagnostic.Code == "CEL_INVALID" && !strings.Contains(diagnostic.Message, "pinned dependency snapshot") {
+			t.Fatalf("input-when failure is not the explicit snapshot boundary: %+v", diagnostic)
 		}
 	}
 
 	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
 	request := externalBuildRequest(t, externalContractInputWhen, nil, snapshot)
-	files, result := BuildFiles(request)
-	if result.Success || len(files) != 0 {
-		t.Fatalf("input-when on an external root produced an artifact: %+v", result)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("snapshot-aware Build rejected the input-typed when: %+v", result.Diagnostics)
 	}
-	if !containsCode(result.Diagnostics, "CEL_INVALID") {
-		t.Fatalf("expected CEL_INVALID, got %+v", result.Diagnostics)
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("verify failed: %+v", diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	skill := manifest.Skills[0]
+	if skill.When == nil || skill.When.RequestSchemaRef != "schemas/req.schema.yaml" {
+		t.Fatalf("when metadata = %+v", skill.When)
+	}
+	if skill.When.ResolvedRequestSchemaLocation == nil || skill.When.ResolvedRequestSchemaLocation.DependencyID != externalAlias {
+		t.Fatalf("when resolved location = %+v", skill.When.ResolvedRequestSchemaLocation)
+	}
+	if !containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-when-input-typing") {
+		t.Fatalf("validatedPasses = %+v", manifest.ValidationScope.ValidatedPasses)
+	}
+	// The typed program is deterministic across builds.
+	second, secondResult := BuildFiles(request)
+	if !secondResult.Success {
+		t.Fatalf("second build failed: %+v", secondResult.Diagnostics)
+	}
+	if string(second["skills/demo/compiled/when.checked.pb"]) != string(artifact["skills/demo/compiled/when.checked.pb"]) ||
+		string(second["skills/demo/compiled/when.types.pb"]) != string(artifact["skills/demo/compiled/when.types.pb"]) {
+		t.Fatal("external input when descriptor/program is not deterministic")
+	}
+}
+
+func TestExternalRequestSchemaInputWhenRejections(t *testing.T) {
+	cases := []struct {
+		name      string
+		when      string
+		wantCode  string
+		wantBuild bool
+	}{
+		{
+			name:     "unknown field",
+			when:     `has(input.missing) && input.missing == "x"`,
+			wantCode: "CEL_INVALID",
+		},
+		{
+			name:     "unguarded optional field",
+			when:     `input.requestType == "INITIAL_REQUEST"`,
+			wantCode: "CEL_INVALID",
+		},
+		{
+			name:     "wrong scalar type",
+			when:     `has(input.requestType) && input.requestType == 1`,
+			wantCode: "CEL_INVALID",
+		},
+		{
+			name:     "unguarded optional object field",
+			when:     `has(input.ue) && input.ue.supi == "x"`,
+			wantCode: "CEL_INVALID",
+		},
+		{
+			name:      "guarded optional field",
+			when:      `has(input.requestType) && input.requestType == "INITIAL_REQUEST"`,
+			wantBuild: true,
+		},
+		{
+			name:      "guarded nested optional object",
+			when:      `has(input.ue) && has(input.ue.supi) && input.ue.supi == "x"`,
+			wantBuild: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			contract := "dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\nwhen: " + strconv.Quote(tc.when) + "\n"
+			snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+			request := externalBuildRequest(t, contract, nil, snapshot)
+			files, result := BuildFiles(request)
+			if tc.wantBuild {
+				if !result.Success {
+					t.Fatalf("valid guarded when rejected: %+v", result.Diagnostics)
+				}
+				return
+			}
+			if result.Success || len(files) != 0 {
+				t.Fatalf("invalid external input when produced an artifact: %+v", result)
+			}
+			if !containsCode(result.Diagnostics, tc.wantCode) {
+				t.Fatalf("expected %s, got %+v", tc.wantCode, result.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestExternalRequestSchemaCheckRequestTypesInputWhen(t *testing.T) {
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractInputWhen, nil, snapshot)
+	if _, diagnostics := CheckRequest(request); len(diagnostics) != 0 {
+		t.Fatalf("snapshot-aware CheckRequest rejected a valid external input when: %+v", diagnostics)
+	}
+
+	// The same request without the pinned snapshot fails closed and never
+	// silently degrades to an untyped expression.
+	request.ResolvedDependencies = nil
+	_, diagnostics := CheckRequest(request)
+	if !hasAPICode(diagnostics, "CEL_INVALID") && !hasAPICode(diagnostics, "DEPENDENCY_SNAPSHOT_MISSING") {
+		t.Fatalf("missing snapshot accepted: %+v", diagnostics)
 	}
 }
 

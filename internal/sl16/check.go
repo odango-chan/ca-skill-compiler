@@ -10,6 +10,9 @@ package sl16
 import (
 	"sort"
 	"strings"
+
+	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/ast"
 )
 
 // CheckedSkill is one fully checked Assurance Skill.
@@ -30,8 +33,20 @@ type CheckResult struct {
 	Skills []*CheckedSkill
 }
 
-// Check parses and statically checks a package. Diagnostics are deterministic.
+// Check parses and statically checks a package without dependency snapshots.
+// An input-typed when over an external OpenAPI 3.0 requestSchema root cannot be
+// typed without the pinned dependency bytes, so this entry point reports that
+// boundary instead of approximating it. Build (and the snapshot-aware
+// CheckRequest entry) run the same passes with the resolved snapshots available
+// and defer the external input typing to the link pass.
 func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
+	return check(files, false)
+}
+
+// check is the shared package pass. deferExternalWhen lets the Build pipeline
+// defer the snapshot-dependent external OAS3 input typing to LinkCapabilities;
+// the snapshot-less Check keeps the explicit fail-closed boundary.
+func check(files map[string][]byte, deferExternalWhen bool) (*CheckResult, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	pkg, parseDiagnostics := ParsePackage(files)
 	diagnostics = append(diagnostics, parseDiagnostics...)
@@ -91,6 +106,13 @@ func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
 				checked.When = program
 				continue
 			}
+			if deferExternalWhen && expressionReferencesInput(skill.Contract.When.Expr) {
+				// Syntax/subset validation is snapshot-independent; the typed
+				// lowering runs in LinkCapabilities once the pinned snapshot is
+				// available.
+				diagnostics = append(diagnostics, validateDeferredWhenInput(skill.Contract.When.Expr, source)...)
+				continue
+			}
 			diagnostics = append(diagnostics, replaceExternalWhenInputDiagnostics(whenDiagnostics)...)
 			continue
 		}
@@ -126,9 +148,9 @@ func sortedDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 }
 
 // replaceExternalWhenInputDiagnostics turns the generic "undeclared input"
-// CEL error into the precise 1.6.0 boundary: an external OAS3 requestSchema has
-// no G.4-derived CEL input descriptor yet. Event-only when keeps working; a when
-// that reads input fails closed instead of being typed approximately.
+// CEL error into the precise 1.6.0 boundary for the snapshot-less Check entry:
+// typing an external OpenAPI 3.0 input needs the pinned dependency bytes, so the
+// language-only pass reports the boundary instead of approximating the type.
 func replaceExternalWhenInputDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 	for _, diagnostic := range diagnostics {
 		if !strings.Contains(diagnostic.Message, "input") {
@@ -137,8 +159,91 @@ func replaceExternalWhenInputDiagnostics(diagnostics []Diagnostic) []Diagnostic 
 		return []Diagnostic{{
 			Severity: "error", Phase: "C_STATIC", Code: "CEL_INVALID",
 			Path: diagnostic.Path, Line: diagnostic.Line, Column: diagnostic.Column,
-			Message: "external OpenAPI 3.0 requestSchema input typing is not implemented; use an event-only when or a local G.4 requestSchema (AC-013-06 PARTIAL)",
+			Message: "external OpenAPI 3.0 requestSchema input typing requires the pinned dependency snapshot; run Build (Check is snapshot-less) or use an event-only when",
 		}}
 	}
 	return diagnostics
+}
+
+// expressionReferencesInput reports whether the author expression reads or tests
+// the request input. The first statically valid form is the event-only when, so
+// an expression that mentions `input` at all must go through the snapshot-aware
+// typing path.
+func expressionReferencesInput(expression string) bool {
+	env, err := cel.NewEnv()
+	if err != nil {
+		return strings.Contains(expression, "input")
+	}
+	parsed, issues := env.Parse(expression)
+	if issues != nil && issues.Err() != nil {
+		return strings.Contains(expression, "input")
+	}
+	return astReadsInput(parsed.NativeRep().Expr())
+}
+
+func astReadsInput(expression ast.Expr) bool {
+	if expression == nil {
+		return false
+	}
+	switch expression.Kind() {
+	case ast.IdentKind:
+		return expression.AsIdent() == "input"
+	case ast.SelectKind:
+		return astReadsInput(expression.AsSelect().Operand())
+	case ast.CallKind:
+		for _, argument := range expression.AsCall().Args() {
+			if astReadsInput(argument) {
+				return true
+			}
+		}
+		return false
+	case ast.ListKind:
+		for _, element := range expression.AsList().Elements() {
+			if astReadsInput(element) {
+				return true
+			}
+		}
+		return false
+	case ast.MapKind:
+		for _, entry := range expression.AsMap().Entries() {
+			mapEntry := entry.AsMapEntry()
+			if astReadsInput(mapEntry.Key()) || astReadsInput(mapEntry.Value()) {
+				return true
+			}
+		}
+		return false
+	case ast.ComprehensionKind:
+		comprehension := expression.AsComprehension()
+		return astReadsInput(comprehension.IterRange()) || astReadsInput(comprehension.AccuInit()) ||
+			astReadsInput(comprehension.LoopCondition()) || astReadsInput(comprehension.LoopStep()) ||
+			astReadsInput(comprehension.Result())
+	}
+	return false
+}
+
+// validateDeferredWhenInput runs the snapshot-independent part of the external
+// input-when check: CEL syntax and the CA-SL 1.6.0 expression subset. Field
+// presence and types are checked later against the pinned OAS 3.0 closure.
+func validateDeferredWhenInput(expression string, source Ref) []Diagnostic {
+	diagnostic := func(message string) []Diagnostic {
+		return []Diagnostic{{
+			Severity: "error", Phase: "C_STATIC", Code: "CEL_INVALID",
+			Path: source.Path, Line: source.Line, Column: source.Column, Message: message,
+		}}
+	}
+	if expression == "" {
+		return diagnostic("when must be a non-empty CEL expression")
+	}
+	env, err := cel.NewEnv()
+	if err != nil {
+		return diagnostic("CEL environment could not be created: " + err.Error())
+	}
+	parsed, issues := env.Parse(expression)
+	if issues != nil && issues.Err() != nil {
+		return diagnostic("when is not statically valid: " + issues.Err().Error())
+	}
+	if problem := whenSubsetViolation(parsed.NativeRep().Expr()); problem != "" {
+		return diagnostic(problem)
+	}
+	return nil
 }
