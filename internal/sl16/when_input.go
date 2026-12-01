@@ -585,7 +585,11 @@ func CompileInputWhen(expression string, closure *RequestSchemaClosure, skillNam
 	if checked.OutputType() != cel.BoolType {
 		return nil, diagnostic("when must have a statically boolean result")
 	}
-	return emitWhenProgram(expression, source, checked, []*descriptorpb.FileDescriptorProto{eventDescriptor, inputFile})
+	program, diagnostics := emitWhenProgram(expression, source, checked, []*descriptorpb.FileDescriptorProto{eventDescriptor, inputFile})
+	if program != nil {
+		program.InputReferenced = true
+	}
+	return program, diagnostics
 }
 
 func emitWhenProgram(expression string, source Ref, checked *cel.Ast, files []*descriptorpb.FileDescriptorProto) (*WhenProgram, []Diagnostic) {

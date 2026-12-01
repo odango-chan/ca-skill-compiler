@@ -1,4 +1,4 @@
-﻿// CA-SL 1.6.0 /2 Chromium Worker parity harness.
+// CA-SL 1.6.0 /2 Chromium Worker parity harness.
 //
 // It builds the api2 native CLI and the api2 WASM worker, runs the same
 // BuildRequest through a real headless Chromium Web Worker and through the
@@ -78,6 +78,72 @@ function inspectionRequest() {
       languageTarget: 'connectionagent.io/v1.6.0',
       interfacePackagePath: 'manifest.json',
       files,
+    }],
+  };
+}
+
+function externalOAS3Request() {
+  // An external OpenAPI 3.0 requestSchema root: the artifact records a pinned
+  // dependency reference instead of a copied OAS3 document, so Native/WASM must
+  // agree byte-for-byte on the descriptor, manifest and dependency closure too.
+  const source = JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'SM Context', version: '1.0.0' },
+    paths: {},
+    components: {
+      schemas: {
+        SmContextCreateData: {
+          type: 'object',
+          required: ['supi'],
+          properties: { supi: { type: 'string' }, ue: { $ref: '#/components/schemas/Ue' } },
+        },
+        Ue: { type: 'object', properties: { supi: { type: 'string' } } },
+      },
+    },
+  });
+  const manifest = {
+    apiVersion: 'connectionagent.io/interface-package/2',
+    packageId: 'urn:example:3gpp:common',
+    version: '1.0.0',
+    languageTarget: 'connectionagent.io/v1.6.0',
+    publisher: { id: 'urn:example:publisher:3gpp', kind: '3gpp-common' },
+    dependencies: [],
+    exports: [{
+      kind: 'schema', id: 'urn:example:3gpp:SmContextCreateData',
+      owner: 'urn:example:publisher:3gpp', dialect: 'openapi-3.0',
+      path: 'TS29502.json', pointer: '#/components/schemas/SmContextCreateData',
+    }, {
+      kind: 'schema', id: 'urn:example:3gpp:Ue',
+      owner: 'urn:example:publisher:3gpp', dialect: 'openapi-3.0',
+      path: 'TS29502.json', pointer: '#/components/schemas/Ue',
+    }],
+    files: [{ path: 'TS29502.json' }],
+  };
+  const files = {
+    'skills/demo/SKILL.md': '---\nname: demo\ndescription: demo\n---\n',
+    'skills/demo/assurance/contract.yaml': 'dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\nwhen: "event.type == \'nsmf.create-sm-context\'"\n',
+    'skills/demo/assurance/procedure.yaml': 'start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n',
+    'skills/demo/schemas/req.schema.yaml': '$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\n',
+  };
+  const encoded = Object.entries(files)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([file, content]) => ({ path: file, bytes: Buffer.from(content, 'utf8').toString('base64') }));
+  return {
+    apiVersion: 'connectionagent.io/compiler-build-request/2',
+    languageTarget: 'connectionagent.io/v1.6.0',
+    files: encoded,
+    resolvedDependencies: [{
+      dependencyId: 'tgpp-common',
+      kind: 'interface-package',
+      stablePackageId: 'urn:example:3gpp:common',
+      version: '1.0.0',
+      publisher: { id: 'urn:example:publisher:3gpp', kind: '3gpp-common' },
+      languageTarget: 'connectionagent.io/v1.6.0',
+      interfacePackagePath: 'manifest.json',
+      files: [
+        { path: 'manifest.json', bytes: Buffer.from(JSON.stringify(manifest), 'utf8').toString('base64') },
+        { path: 'TS29502.json', bytes: Buffer.from(source, 'utf8').toString('base64') },
+      ],
     }],
   };
 }
@@ -238,43 +304,53 @@ async function runBrowser(request, command, label) {
   };
 }
 
-async function main() {
-  const nativeExe = path.join(webRoot, 'skillc2-native.exe');
-  const request = buildRequest();
-  prepareWorkspace();
-  writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
-  const requestPath = path.join(webRoot, 'request.json');
+// compareBuild runs one BuildRequest through the Native binary and through a
+// real headless Chromium Worker, then compares the BuildResult and every
+// artifact byte. It returns the observed file set for the summary.
+async function compareBuild(nativeExe, request, label) {
+  const requestPath = path.join(webRoot, `request-${label}.json`);
   writeFileSync(requestPath, JSON.stringify(request));
-
-  const artifactDir = path.join(webRoot, 'native-artifact');
+  const artifactDir = path.join(webRoot, `native-artifact-${label}`);
   const native = spawnSync(nativeExe, ['build', '--request', requestPath, '--out', artifactDir], { encoding: 'utf8' });
-  if (native.status !== 0) fail(`native build failed: ${native.stdout}\n${native.stderr}`);
+  if (native.status !== 0) fail(`${label}: native build failed: ${native.stdout}\n${native.stderr}`);
   const nativeResult = JSON.parse(native.stdout.trim().split('\n').pop());
-  if (!nativeResult.success) fail('native build result was not successful');
+  if (!nativeResult.success) fail(`${label}: native build result was not successful: ${JSON.stringify(nativeResult.diagnostics)}`);
   const nativeFiles = readArtifact(artifactDir);
 
-  const buildRun = await runBrowser(request, 'build', 'build');
+  const buildRun = await runBrowser(request, 'build', `build-${label}`);
   const wasmPayload = buildRun.payload;
   const wasmResult = wasmPayload.result;
+  if (!wasmResult.success) fail(`${label}: wasm build result was not successful: ${JSON.stringify(wasmResult.diagnostics)}`);
   if (!wasmPayload.files) {
-    fail(`wasm build returned no artifact files: ${JSON.stringify(wasmPayload.result?.diagnostics || wasmPayload)}`);
+    fail(`${label}: wasm build returned no artifact files: ${JSON.stringify(wasmPayload.result?.diagnostics || wasmPayload)}`);
   }
   const wasmFiles = {};
   for (const [name, value] of Object.entries(wasmPayload.files)) {
     wasmFiles[name] = Buffer.from(value, 'base64');
   }
-
-  if (!wasmResult.success) fail('wasm build result was not successful');
-  if (wasmResult.apiVersion !== nativeResult.apiVersion) fail('BuildResult apiVersion differs');
+  if (wasmResult.apiVersion !== nativeResult.apiVersion) fail(`${label}: BuildResult apiVersion differs`);
   const nativePaths = nativeResult.outputFiles.map((entry) => entry.path).sort();
   const wasmPaths = wasmResult.outputFiles.map((entry) => entry.path).sort();
-  if (JSON.stringify(nativePaths) !== JSON.stringify(wasmPaths)) fail('outputFiles differ between Native and Chromium Worker');
-  const allPaths = new Set([...Object.keys(nativeFiles), ...Object.keys(wasmFiles)]);
-  for (const name of allPaths) {
-    if (!nativeFiles[name]) fail(`native artifact missing ${name}`);
-    if (!wasmFiles[name]) fail(`wasm artifact missing ${name}`);
-    if (!nativeFiles[name].equals(wasmFiles[name])) fail(`artifact bytes differ: ${name}`);
+  if (JSON.stringify(nativePaths) !== JSON.stringify(wasmPaths)) fail(`${label}: outputFiles differ between Native and Chromium Worker`);
+  const paths = new Set([...Object.keys(nativeFiles), ...Object.keys(wasmFiles)]);
+  for (const name of paths) {
+    if (!nativeFiles[name]) fail(`${label}: native artifact missing ${name}`);
+    if (!wasmFiles[name]) fail(`${label}: wasm artifact missing ${name}`);
+    if (!nativeFiles[name].equals(wasmFiles[name])) fail(`${label}: artifact bytes differ: ${name}`);
   }
+  return { paths, wasmResult, nativeResult, buildRun };
+}
+
+async function main() {
+  const nativeExe = path.join(webRoot, 'skillc2-native.exe');
+  prepareWorkspace();
+  writeFileSync(path.join(webRoot, 'worker.js'), workerSource);
+
+  const g4Run = await compareBuild(nativeExe, buildRequest(), 'g4');
+  const oas3Run = await compareBuild(nativeExe, externalOAS3Request(), 'oas3');
+  const wasmResult = g4Run.wasmResult;
+  const allPaths = g4Run.paths;
+  const buildRun = g4Run.buildRun;
 
   const inspectRequest = inspectionRequest();
   const inspectRequestPath = path.join(webRoot, 'inspect-request.json');
@@ -295,8 +371,10 @@ async function main() {
 
   console.log(JSON.stringify({
     status: 'PASS', typeUrl: wasmResult.apiVersion,
-    files: [...allPaths].sort(), outputFiles: wasmPaths.length,
+    files: [...allPaths].sort(), outputFiles: g4Run.wasmResult.outputFiles.length,
     transportBytes: buildRun.transportBytes,
+    oas3Files: [...oas3Run.paths].sort(), oas3OutputFiles: oas3Run.wasmResult.outputFiles.length,
+    oas3TransportBytes: oas3Run.buildRun.transportBytes,
     inspectDependencies: wasmInspection.dependencies.length,
     inspectTransportBytes: inspectRun.transportBytes,
   }));

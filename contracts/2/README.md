@@ -138,6 +138,47 @@ A successful BuildResult keeps non-blocking warning diagnostics (for example an
 unused resolved snapshot); only `severity=error` blocks output. A failed
 BuildResult carries neither output files nor a dependency closure.
 
+### External OpenAPI 3.0 requestSchema root
+
+A Skill-owned `requestSchema` entry is either a local G.4 root (validated as
+above) or a **pure OpenAPI 3.0 root alias**. The alias file contains exactly one
+`$ref` key and no sibling Schema keyword:
+
+```yaml
+# skills/<skill>/schemas/req.schema.yaml
+$ref: tgpp-common::urn:example:3gpp:SmContextCreateData
+```
+
+The spelling is `<contract-dependency-alias>::<exact Schema export id>`. The
+alias must be declared by the same `Contract.dependencies`, the snapshot must
+export exactly that Schema id with `dialect: openapi-3.0`, and the export must
+select an exact `#/components/schemas/...` JSON Pointer. Malformed aliases,
+undeclared aliases, unknown export ids, non-OAS3 targets, dangling pointers,
+duplicate pinned aliases, references that escape or are absent from
+`manifest.files[]`, and reference cycles all fail closed with no artifact.
+
+The Compiler validates only the reachable OAS 3.0 Schema Object closure with OAS
+3.0 semantics (`nullable`, `allOf`/`anyOf`/`oneOf`, `discriminator`, …);
+JSON-Schema-2020-only keywords (`$id`, `if`, `patternProperties`, …) are rejected
+instead of being projected. The original bytes are never copied, rewritten or
+normalized. The OAS3 root and every reachable Schema export are recorded in
+`requestSchema.rootLocation` / `requestSchema.resources[]` as
+`dependencyId + sourceFile + pointer` with `dialect: openapi-3.0`, and enter
+`dependencyClosure[].schemaExports[]`.
+
+`when` typing for an external OAS3 root is limited to the event-only form. A
+`when` that reads `input` fails closed (`CEL_INVALID`) because the CEL input
+descriptor lowering is a G.4-only pass; the obligation is declared as
+`external-oas3-request-schema-cel-input-descriptor` in `validationScope.notValidated`
+rather than approximated. For any Artifact that contains an external root,
+`validationScope.validatedPasses[]` additionally lists
+`ca-sl-1.6.0.oas3-request-schema-link`.
+
+Runtime recovery is symmetric: given only the Artifact bytes plus the pinned
+snapshots, `RecoverRequestSchemaRoots` re-checks the dependency identity tuple,
+the export source file/pointer/dialect, and returns the root node decoded from the
+pinned snapshot.
+
 ## Artifact layout
 
 The layout is the frozen candidate from SR-013 §5.2 / EC02 §5.2:
@@ -157,7 +198,10 @@ skills/<skill-name>/compiled/when.types.pb
 local `$ref` closure are normalized into artifact files. An external OAS3 root is a
 single-`$ref` alias and is represented in the manifest by dependency identity, source
 file and JSON Pointer; the original YAML is never copied, projected or listed as a
-Compiler output file.
+Compiler output file. `request-schema/g4/**` files exist only for a G.4 root.
+`when.requestSchemaRef` / `when.resolvedRequestSchemaLocation` are emitted only for an
+input-typed `when`; an event-only `when` never claims an input Schema location, even
+when the Skill declares a `requestSchema`.
 
 A Skill that declares `Contract.contexts` records the checked mapping in
 `skills[].contextBindings[]` (`name`, `dependencyId`, `stablePackageId`, `schemaId`,
@@ -186,6 +230,17 @@ These are explicitly recorded rather than silently assumed:
 5. **Golden ownership.** The 24 declared CA-SL goldens are not all Compiler-static:
    event-payload validation and `EXCLUDE_NO_FALLBACK` belong to the Host runtime.
    See the Next gate matrix record for the proposed split.
+6. **External requestSchema alias spelling.** CA-SL 1.6.0 §12.1 leaves the wire
+   spelling of a Skill-owned requestSchema external reference to the Compiler Owner
+   and the frozen Golden. This family uses `<alias>::<exportId>` (the same
+   `alias::id` shape already used by `Contract.contexts`). Reviewers must confirm
+   the spelling before it is called frozen; it is implemented and tested, not
+   declared normative here.
+7. **OAS3 root `dependencyKind`.** The external root currently enters
+   `dependencyClosure` as a Schema-only Interface Package
+   (`kind=interface-package`, zero Callable exports). A dedicated Source Bundle
+   dependency kind remains absent until SR-031 publishes the frozen wire fields
+   (see decision 2).
 
 Until independent review returns, these files are a **freeze candidate**: downstream
 Provider 2.0.0 must not treat them as a released consumption contract.

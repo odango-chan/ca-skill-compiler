@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 状态：**READY_FOR_ISSUE_64_TARGETED_INDEPENDENT_REVIEW**（第八轮：外部 OAS3 requestSchema 根别名实现切片）；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -28,9 +28,11 @@
 | 第六轮独立复评快照 Head | `994af71`（Compiler Review：0 P1 / 2 P2；Next Review：0 P1 / 4 P2） |
 | 第七轮测试补充 Head（仅测试） | `0ef000951654ea8f4fae29be3437d7cab2712f84`（duplicate dialect 负例） |
 | 第七轮独立复评快照 Head | `657823c`（Compiler：0 P1 / 1 P2；Next：0 P1 / 2 P2） |
-| 实施分支 | `feat/compiler-api2-contracts-20261130` |
-| 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft；最终 Head 由 PR 字段固定） |
-| P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
+| 实施分支 | `feat/compiler-api2-contracts-20261130`（已合并入 main 的 #63） |
+| 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（MERGED；第七轮复评快照基线） |
+| P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64)（OPEN；本切片实施入口） |
+| 第八轮实施分支 | `feat/compiler-sl16-oas3-request-schema-20261201` |
+| 第八轮实施 PR | 由 GitHub PR 字段固定（Draft，独立复评由总控指派） |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
 | 追踪 Issue | #62（OPEN） |
 | CA-SL 正式输入 | `ca-sl-1.6.0` → `ce6301fd83f7e214044c7c13c3dcc400a6ec0b95` |
@@ -94,8 +96,8 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC-013-03 | **冻结候选（第五轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **Manifest 自校验 + 重复 pinned alias / 重复 Context name / 重复 dependencyClosure fail-closed**、**完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
-| AC-013-06 | **PARTIAL（实现已覆盖 Host Context）/ BLOCKED（3GPP Common + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；3GPP Common external requestSchema `$ref` 明确拆到 Issue #64 | SR-030 正式 Host Context Package 未发布；3GPP Common 未实现；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责 |
-| AC-013-07 | BLOCKED / NOT_RUN | 外部 OAS3 在本地 G.4 路径显式 fail-closed | SR-031 Source Bundle 未发布 |
+| AC-013-06 | **PARTIAL（Host Context 已实现；外部 OAS3 requestSchema 根别名已实施，待独立复评） / BLOCKED（SR-031 正式 3GPP Common Package + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；本轮新增：Skill-owned `requestSchema` 纯 `$ref` 别名 → 已声明依赖 alias → 精确 openapi-3.0 Schema export → pinned snapshot 内完整 OAS3 `$ref` 闭包 → Artifact `rootLocation`/`resources[]`/`dependencyClosure`（Issue #64） | SR-030 正式 Host Context Package 未发布；SR-031 正式 3GPP Common Package 未发布；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责；外部 OAS3 根的 CEL 输入类型推导未实现（显式 fail-closed 并列入 `notValidated`） |
+| AC-013-07 | **BLOCKED / NOT_RUN（正式 Source Bundle 未发布）**；实现切片见 §5.9 | 外部 OAS3 在本地 G.4 路径显式 fail-closed；跨文件 fragment 仅在声明文件与 pinned 闭包内解析；本轮新增别名导入、OAS 3.0 keyword 闭包校验、Artifact dialect closure 与 Runtime 侧 pinned 恢复；07d（CEL 输入类型推导）未实现并 fail-closed | SR-031 Source Bundle 未发布；正式 dependency kind / wire / Golden 未冻结 |
 | AC-029-03/06/07 | PASS（实施范围） | 双向一对一 + orphan Callable 拒绝；每个 Procedure 使用点阶段校验；多 Skill 同 package 的 Callable/Schema exports 合并而非 first-wins | — |
 | AC-029-05 | BLOCKED | 仅 TEST_FIXTURE_ONLY 算法验证 | Provider 2.0.0 / Codec READ |
 | AC-029-10 | PASS（真实 Owner，TEST_FIXTURE_ONLY 派生） | `tests/owner`：22/22 binding、44 Schema exports、Verify 通过 | 正式 Publisher Interface Package 未发布 |
@@ -127,6 +129,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | Build/Verify 正反向 | PASS（非 OAS3 / 非 Provider） |
 | Native/WASM/Chromium CI | CI PASS：Native/WASM 构建 + v1alpha5 Chromium parity + API2 Chromium **Build+Inspect** parity（run 46389049825，7 文件 + 1 inspection 依赖） |
 | 重复构建确定性 | PASS（逐文件字节比较） |
+| 外部 OAS3 requestSchema 根别名（实现切片） | 已实现 + 本地测试 PASS（§5.9）；正式 SR-031 Source Bundle / 正式 Golden 未发布 → **不构成 AC-013-06 / AC-013-07 PASS** |
 | 全部必需 AC 真实证据 | 未满足（AC-013-05/07、AC-029-05 BLOCKED） |
 
 ## 5.1 nullable lowering 的状态（已实现，物理编码待独立复评）
@@ -252,6 +255,26 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 
 第七轮复评（Head `657823c`）结论 Compiler 0 P1 / 1 P2、Next 0 P1 / 2 P2。Compiler 唯一 P2 是本文 §6 的旧轮次入口措辞；本轮已改为 final targeted 入口并明确它不是 SR 设计门禁。Next P2（SR-013 AC 表残留“Runtime P1 未确认”措辞、SR-030 未区分 CA-SL 语言 Schema/Golden 与 Compiler Interface Package Schema/Golden）在 PR #176 同批修复。
 
+## 5.9 外部 OAS3 requestSchema 根别名（Issue #64 实施切片，代码待 PR 固定）
+
+SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明 Schema-only 依赖的精确 Schema export"。本轮按 Issue #64 的实施范围落地，但仍不把它写成 AC PASS：正式 SR-031 Source Bundle 未发布，本轮全部正例仍是 TEST_FIXTURE_ONLY。
+
+| 实施项 | 实现 | 测试证据 |
+|---|---|---|
+| 作者语法（待独立复评确认拼写） | `skills/<skill>/schemas/req.schema.yaml` 只含一个 `$ref: <alias>::<exportId>`，无兄弟 Schema 关键字；alias 必须由同一 Contract 声明，export 必须是 `dialect: openapi-3.0` 且 Pointer 为 `#/components/schemas/...` | `TestExternalRequestSchemaAliasRejections`（6 子例）、`TestExternalRequestSchemaUndeclaredAlias`、`TestExternalRequestSchemaUnknownExportID` |
+| 链接 pass | `internal/sl16/external_schema.go`：`ParseExternalRequestSchema` 在 Check 识别纯别名；`linkExternalRequestSchema` 在 `LinkCapabilities` 中绑定 alias → 精确 export → pinned snapshot，fails closed on 未声明 alias / 未知 export / 非 OAS3 target / dangling pointer / manifest 外文件 / 逃逸或循环 `$ref` / 重复 pinned alias | `TestExternalRequestSchemaLinkRejections`（13 子例）、`TestExternalRequestSchemaDuplicateSnapshotAliasRejected`、`TestExternalRequestSchemaBuildFailureHasNoArtifact` |
+| OAS 3.0 语义 | 只按 OAS 3.0 Schema Object 关键字闭包校验（`nullable` / `allOf` / `anyOf` / `oneOf` / `discriminator` / `format` / `pattern` / 省略 `additionalProperties` 保持开放）；JSON-Schema-2020-only 关键字显式拒绝，不投影、不改写、不复制原件 | `TestExternalRequestSchemaKeepsOpenObjectOpen`、`TestExternalRequestSchemaLinkRejections`（`JSON-Schema-only keyword` / `unsupported JSON-Schema keyword` / `ref cycle` / `ref carries sibling keywords`） |
+| Artifact `/2` | `requestSchema.rootDialect=openapi-3.0`、`rootLocation={dependencyId,sourceFile,pointer}`、`resources[]` 逐项 external pinned reference；不生成 `request-schema/g4/**`，原 OAS3 bytes 不进入 outputFiles；`dependencyClosure` 含该 Schema-only Package 与全部可达 export；`when` 仅在输入型时记录 `requestSchemaRef` | `TestExternalRequestSchemaBuildArtifact`、`TestExternalRequestSchemaCrossFileClosure`、`TestExternalRequestSchemaArtifactSelfValidation` |
+| 消费者复核 | `internal/api2/codec.go` 校验 OAS3 root/resource 的 dependency 覆盖、dialect、POSIX sourceFile、`#/` Pointer 与重复资源；新增 `sl16.RecoverRequestSchemaRoots` 以 Artifact 字节 + pinned snapshot 复核完整 identity tuple 并返回 pinned 根节点 | `TestExternalRequestSchemaArtifactSelfValidation`、`tests/runtime/oas3_request_schema_test.go`（正例 + 8 漂移负例） |
+| CEL 边界 | 外部 OAS3 根只支持 event-only `when`；读取 `input` 的 `when` 显式 `CEL_INVALID` fail-closed，不近似类型化；该义务在 `validationScope.notValidated` 声明为 `external-oas3-request-schema-cel-input-descriptor` | `TestExternalRequestSchemaInputWhenFailsClosed`；`TestExternalRequestSchemaBuildArtifact` 断言 `validationScope` |
+
+仍未完成（不得声称 PASS）：
+
+1. SR-031 正式 Source Bundle / `dependencyKind` 与 wire 字段未冻结，正式正例与 Golden 仍 NOT_RUN。
+2. 07d 的 CEL 输入类型推导（`anyOf`/`oneOf` 分支必填收敛、optional `has()` 守卫、Null/Missing 分离）未实现，当前 fail-closed。
+3. 依赖 Schema 关键字级语义仍由 Publisher 负责，`dependency-schema-keyword-validation` 继续在 `notValidated`。
+4. 别名 `<alias>::<exportId>` 拼写在 CA-SL 1.6.0 §12.1 中留给 Compiler Owner，需独立复评确认后才能称为冻结。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
@@ -263,6 +286,7 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 - 不声称 Predicate Evidence 的 guarantee 归属 / Owner 链接已解析；`predicate-evidence-guarantee-link` 在 `notValidated` 中声明。
 - 不在独立复评确认前把 AC-013-02 记为 PASS；第三轮复评后已下调为 PARTIAL。
 - 不声称 Artifact /2 已冻结或 `contextBindings[]` 已定稿。
+- 不把 §5.9 的外部 OAS3 requestSchema 别名实施写成 AC-013-06 PASS 或 AC-013-07 PASS：正式 SR-031 Source Bundle、正式 Golden 与 CEL 输入类型推导仍未完成。
 
 ## 7. 历史复评请求与最终定向复评
 
@@ -282,8 +306,17 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 4. 保持 `tests/runtime` 与 ca-runtime 真实集成的证据边界、Golden 12/5/7 分类及 Owner `NOT_RUN` 状态。
 5. 不将 Artifact `/2`、`contextBindings[]`、Compiler 3.0.0 或相关 Provider / Package 的未冻结、未验收、未发布状态升级。
 
+### 7.3 第八轮定向复评范围（Issue #64 实施切片）
+
+1. 作者语法：`requestSchema` 纯 `$ref` 别名 `<alias>::<exportId>` 是否可作为 CA-SL 1.6.0 §12.1 下的 Compiler-owned 拼写（本文与 `contracts/2/README.md` 均标注为待确认，未冻结）。
+2. Link pass 边界：alias 声明、精确 export、openapi-3.0 dialect、`#/components/schemas/...` Pointer、pinned snapshot 文件闭包、重复 pinned alias 是否全部 fail-closed，且是否遗漏正向可达闭包。
+3. Artifact 表达：`rootDialect=openapi-3.0` + `rootLocation` + `resources[]` 是否足以让 Host 离线复原，且原 OAS3 bytes 不进入 outputFiles / compiledFiles。
+4. Runtime 边界：`RecoverRequestSchemaRoots` 的身份 tuple 与 pointer/dialect 复核对 AC-013-03 consumer 语义是否自洽。
+5. 状态口径：AC-013-06 保持 PARTIAL、AC-013-07 保持 BLOCKED/NOT_RUN；CEL 输入类型推导（07d）与 SR-031 正式输入未完成，不得因实现或 CI PASS 升级状态。
+
 ## 8. 修订记录
 
 | 日期 | 修改前 Head | 章节 | 修改内容 | 原因 |
 |---|---|---|---|---|
 | 2026-12-01 | `2edf723c554211c712c7c54d9cc2c92334ea50ef` | §3、§7、§8 | 将 AC-013-02 当前状态同步至第六、七轮独立复评结论；明确 Runtime P1 已关闭而 AC 仍 PARTIAL 的未实现原因；将第七轮复评请求归档为历史记录并列出最终定向复评范围 | 最终定向复评发现活动 AC 表与后续评审记录时点不一致，且已完成请求仍显示为当前待办 |
+| 2026-12-01 | `f14ab48` | §1、§3、§5、§5.9、§6、§8 | 新增 §5.9 外部 OAS3 requestSchema 根别名实施切片（Issue #64）：作者语法、Link pass、OAS 3.0 闭包校验、Artifact dialect closure、Runtime `RecoverRequestSchemaRoots`、CEL 输入边界；同步 AC-013-06 / AC-013-07 状态与快照表 | 上一快照只覆盖 Host Context，Issue #64 的 requestSchema 外部引用未实施；本轮实施后必须按实际完成边界记录，且不得升级为 AC PASS |

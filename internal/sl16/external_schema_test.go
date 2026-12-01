@@ -1,0 +1,752 @@
+package sl16
+
+// External OpenAPI 3.0 requestSchema root aliases (SR-013 AC-013-06 / -07,
+// Compiler #64). The Skill-owned requestSchema entry stays a single-$ref alias;
+// the Compiler links it to one exact Schema export of a declared Schema-only
+// dependency, validates the OAS 3.0 closure inside the pinned snapshot and
+// keeps the original bytes out of the Artifact.
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/odango-chan/ca-skill-compiler/internal/api2"
+)
+
+const (
+	externalAlias      = "tgpp-common"
+	externalPackageID  = "urn:example:3gpp:common"
+	externalSchemaFile = "TS29502_Nsmf_SMContext.json"
+	externalRequestID  = "urn:example:3gpp:SmContextCreateData"
+	externalUeID       = "urn:example:3gpp:Ue"
+	externalOwner      = "urn:connectionagent:owner:3gpp"
+)
+
+const externalRequestAlias = "$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\n"
+
+const externalContract = `dependencies:
+  tgpp-common: urn:example:3gpp:common
+requestSchema: schemas/req.schema.yaml
+`
+
+const externalContractEventWhen = `dependencies:
+  tgpp-common: urn:example:3gpp:common
+requestSchema: schemas/req.schema.yaml
+when: "event.type == 'nsmf.create-sm-context'"
+`
+
+const externalContractInputWhen = `dependencies:
+  tgpp-common: urn:example:3gpp:common
+requestSchema: schemas/req.schema.yaml
+when: "has(input.requestType) && input.requestType == 'INITIAL_REQUEST'"
+`
+
+const externalSchema = `{
+  "openapi": "3.0.3",
+  "info": {"title": "SM Context", "version": "1.0.0"},
+  "paths": {},
+  "components": {
+    "schemas": {
+      "SmContextCreateData": {
+        "type": "object",
+        "required": ["supi"],
+        "properties": {
+          "supi": {"type": "string"},
+          "requestType": {"type": "string", "enum": ["INITIAL_REQUEST", "UPDATE_REQUEST"]},
+          "ue": {"$ref": "#/components/schemas/Ue"}
+        }
+      },
+      "Ue": {
+        "type": "object",
+        "properties": {"supi": {"type": "string"}}
+      }
+    }
+  }
+}`
+
+func externalPublisher() api2.Publisher {
+	return api2.Publisher{ID: externalOwner, Kind: "3gpp-common"}
+}
+
+func externalExports() []api2.Export {
+	return []api2.Export{
+		{
+			Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+			Dialect: "openapi-3.0", Path: externalSchemaFile,
+			Pointer: "#/components/schemas/SmContextCreateData",
+		},
+		{
+			Kind: "schema", ID: externalUeID, Owner: externalOwner,
+			Dialect: "openapi-3.0", Path: externalSchemaFile,
+			Pointer: "#/components/schemas/Ue",
+		},
+	}
+}
+
+func externalSnapshot(t *testing.T, version string, files map[string]string, exports []api2.Export) Snapshot {
+	t.Helper()
+	manifest := api2.InterfacePackage{
+		APIVersion:     api2.InterfacePackageAPIVersion,
+		PackageID:      externalPackageID,
+		Version:        version,
+		LanguageTarget: api2.LanguageTarget,
+		Publisher:      externalPublisher(),
+		Dependencies:   []api2.PackageEdge{},
+		Exports:        exports,
+		Files:          []api2.FileEntry{},
+	}
+	snapshotFiles := map[string][]byte{}
+	for path, content := range files {
+		snapshotFiles[path] = []byte(content)
+		manifest.Files = append(manifest.Files, api2.FileEntry{Path: path})
+	}
+	manifest.Files = append(manifest.Files, api2.FileEntry{Path: "manifest.json"})
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	snapshotFiles["manifest.json"] = raw
+	return Snapshot{
+		Alias: externalAlias, StablePackageID: externalPackageID, Version: version,
+		Publisher: externalPublisher(), InterfacePackagePath: "manifest.json", Files: snapshotFiles,
+	}
+}
+
+func externalSkill(t *testing.T, contract string, extra map[string]string) *CheckedSkill {
+	t.Helper()
+	packageFiles := assurancePackage(contract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	for path, content := range extra {
+		packageFiles[path] = []byte(content)
+	}
+	result, diagnostics := Check(packageFiles)
+	if len(diagnostics) != 0 {
+		t.Fatalf("external requestSchema skill rejected before link: %+v", diagnostics)
+	}
+	if len(result.Skills) != 1 {
+		t.Fatal("no checked skill")
+	}
+	return result.Skills[0]
+}
+
+func externalResolvedDependency(snapshot Snapshot) api2.ResolvedDependency {
+	return api2.ResolvedDependency{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}
+}
+
+func externalBuildRequest(t *testing.T, contract string, extra map[string]string, snapshot Snapshot) api2.BuildRequest {
+	t.Helper()
+	packageFiles := assurancePackage(contract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	for path, content := range extra {
+		packageFiles[path] = []byte(content)
+	}
+	request := buildRequestFromFiles(packageFiles)
+	request.ResolvedDependencies = []api2.ResolvedDependency{externalResolvedDependency(snapshot)}
+	return request
+}
+
+func TestExternalRequestSchemaBuildArtifact(t *testing.T) {
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("external requestSchema build failed: %+v", result.Diagnostics)
+	}
+	descriptorPath := "skills/demo/compiled/request-schema/descriptor.json"
+	if _, ok := artifact[descriptorPath]; !ok {
+		t.Fatalf("requestSchema descriptor missing: %v", sortedKeys2(artifact))
+	}
+	for path := range artifact {
+		if strings.Contains(path, "/request-schema/g4/") {
+			t.Fatalf("external OAS3 root was projected into a local G.4 file: %s", path)
+		}
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
+		t.Fatalf("manifest invalid: %+v", diagnostics)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("external requestSchema artifact verify failed: %+v", diagnostics)
+	}
+
+	skill := manifest.Skills[0]
+	if !containsString(skill.SourceFiles, "skills/demo/schemas/req.schema.yaml") {
+		t.Fatalf("the external requestSchema alias entry is missing from sourceFiles: %+v", skill.SourceFiles)
+	}
+	for _, path := range skill.SourceFiles {
+		if strings.Contains(path, externalSchemaFile) {
+			t.Fatalf("pinned dependency bytes were claimed as Skill source: %s", path)
+		}
+	}
+	if skill.RequestSchema == nil || skill.RequestSchema.RootDialect != "openapi-3.0" {
+		t.Fatalf("requestSchema metadata = %+v", skill.RequestSchema)
+	}
+	location := skill.RequestSchema.RootLocation
+	if location.ArtifactPath != "" || location.SchemaID != "" ||
+		location.DependencyID != externalAlias || location.SourceFile != externalSchemaFile ||
+		location.Pointer != "#/components/schemas/SmContextCreateData" {
+		t.Fatalf("OAS3 root location = %+v", location)
+	}
+	if len(skill.RequestSchema.Resources) != 2 {
+		t.Fatalf("OAS3 resources = %+v", skill.RequestSchema.Resources)
+	}
+	for _, resource := range skill.RequestSchema.Resources {
+		if resource.Dialect != "openapi-3.0" || resource.ArtifactPath != "" ||
+			resource.DependencyID != externalAlias || resource.SourceFile != externalSchemaFile ||
+			!strings.HasPrefix(resource.Pointer, "#/components/schemas/") {
+			t.Fatalf("OAS3 resource = %+v", resource)
+		}
+	}
+
+	if len(manifest.DependencyClosure) != 1 {
+		t.Fatalf("dependency closure = %+v", manifest.DependencyClosure)
+	}
+	dependency := manifest.DependencyClosure[0]
+	if dependency.DependencyID != externalAlias || dependency.StablePackageID != externalPackageID ||
+		dependency.Version != "1.0.0" || dependency.Publisher != externalPublisher() {
+		t.Fatalf("dependency identity = %+v", dependency)
+	}
+	if len(dependency.CallableExports) != 0 {
+		t.Fatalf("schema-only dependency produced Callable exports: %+v", dependency.CallableExports)
+	}
+	if len(dependency.SchemaExports) != 2 {
+		t.Fatalf("schema exports = %+v", dependency.SchemaExports)
+	}
+	for _, export := range dependency.SchemaExports {
+		if export.Dialect != "openapi-3.0" {
+			t.Fatalf("schema export dialect = %+v", export)
+		}
+	}
+	if skill.When == nil {
+		t.Fatal("event-only when missing")
+	}
+	if skill.When.RequestSchemaRef != "" || skill.When.ResolvedRequestSchemaLocation != nil {
+		t.Fatalf("event-only when claimed an input Schema location: %+v", skill.When)
+	}
+	if !containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-request-schema-link") {
+		t.Fatalf("validatedPasses = %+v", manifest.ValidationScope.ValidatedPasses)
+	}
+	if !containsString(manifest.ValidationScope.NotValidated, "external-oas3-request-schema-cel-input-descriptor") {
+		t.Fatalf("notValidated = %+v", manifest.ValidationScope.NotValidated)
+	}
+
+	second, secondResult := BuildFiles(request)
+	if !secondResult.Success {
+		t.Fatalf("second build failed: %+v", secondResult.Diagnostics)
+	}
+	if len(second) != len(artifact) {
+		t.Fatalf("build file sets differ: %v vs %v", sortedKeys2(second), sortedKeys2(artifact))
+	}
+	paths := sortedKeys2(artifact)
+	sort.Strings(paths)
+	for _, path := range paths {
+		if string(second[path]) != string(artifact[path]) {
+			t.Fatalf("build is not byte deterministic at %s", path)
+		}
+	}
+}
+
+func TestExternalRequestSchemaCrossFileClosure(t *testing.T) {
+	root := `{
+  "components": {
+    "schemas": {
+      "SmContextCreateData": {
+        "type": "object",
+        "properties": {"ue": {"$ref": "common.json#/components/schemas/Ue"}}
+      }
+    }
+  }
+}`
+	common := `{
+  "components": {
+    "schemas": {
+      "Ue": {"type": "object", "properties": {"supi": {"type": "string"}}}
+    }
+  }
+}`
+	exports := []api2.Export{
+		{
+			Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+			Dialect: "openapi-3.0", Path: "root.json",
+			Pointer: "#/components/schemas/SmContextCreateData",
+		},
+		{
+			Kind: "schema", ID: externalUeID, Owner: externalOwner,
+			Dialect: "openapi-3.0", Path: "common.json",
+			Pointer: "#/components/schemas/Ue",
+		},
+	}
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{"root.json": root, "common.json": common}, exports)
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("cross-file OAS3 closure build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if len(manifest.DependencyClosure) != 1 || len(manifest.DependencyClosure[0].SchemaExports) != 2 {
+		t.Fatalf("cross-file closure = %+v", manifest.DependencyClosure)
+	}
+	files := map[string]bool{}
+	for _, resource := range manifest.Skills[0].RequestSchema.Resources {
+		files[resource.SourceFile] = true
+	}
+	if !files["root.json"] || !files["common.json"] {
+		t.Fatalf("cross-file resources = %+v", manifest.Skills[0].RequestSchema.Resources)
+	}
+}
+
+func TestExternalRequestSchemaKeepsOpenObjectOpen(t *testing.T) {
+	// OAS 3.0 omitting additionalProperties stays open; the Compiler must not
+	// rewrite it to a G.4 closed object and must not copy the source bytes.
+	open := `{
+  "components": {
+    "schemas": {
+      "SmContextCreateData": {
+        "type": "object",
+        "properties": {"supi": {"type": "string"}}
+      }
+    }
+  }
+}`
+	exports := []api2.Export{{
+		Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+		Dialect: "openapi-3.0", Path: "open.json",
+		Pointer: "#/components/schemas/SmContextCreateData",
+	}}
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{"open.json": open}, exports)
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("open OAS3 object build failed: %+v", result.Diagnostics)
+	}
+	for path, data := range artifact {
+		if strings.Contains(string(data), "additionalProperties") {
+			t.Fatalf("OAS3 source bytes leaked into artifact file %s", path)
+		}
+	}
+}
+
+func TestExternalRequestSchemaInputWhenFailsClosed(t *testing.T) {
+	packageFiles := assurancePackage(externalContractInputWhen, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	_, diagnostics := Check(packageFiles)
+	if !codes(diagnostics)["CEL_INVALID"] {
+		t.Fatalf("external input-typed when accepted: %+v", diagnostics)
+	}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == "CEL_INVALID" && !strings.Contains(diagnostic.Message, "not implemented") {
+			t.Fatalf("input-when failure is not the explicit boundary: %+v", diagnostic)
+		}
+	}
+
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractInputWhen, nil, snapshot)
+	files, result := BuildFiles(request)
+	if result.Success || len(files) != 0 {
+		t.Fatalf("input-when on an external root produced an artifact: %+v", result)
+	}
+	if !containsCode(result.Diagnostics, "CEL_INVALID") {
+		t.Fatalf("expected CEL_INVALID, got %+v", result.Diagnostics)
+	}
+}
+
+func TestExternalRequestSchemaAliasRejections(t *testing.T) {
+	cases := []struct {
+		name string
+		root string
+	}{
+		{"sibling Schema keyword", "$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\ntype: object\n"},
+		{"two keys", "$ref: tgpp-common::urn:example:3gpp:SmContextCreateData\ndescription: x\n"},
+		{"invalid alias", "$ref: 9bad::urn:example:3gpp:SmContextCreateData\n"},
+		{"empty export id", "$ref: 'tgpp-common::'\n"},
+		{"nested separator", "$ref: a::b::c\n"},
+		{"absolute URI reference", "$ref: https://example.com/schema.json#/components/schemas/X\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			packageFiles := assurancePackage(externalContract, map[string]string{
+				"skills/demo/assurance/procedure.yaml": minimalProcedure,
+				"skills/demo/schemas/req.schema.yaml":  tc.root,
+			})
+			_, diagnostics := Check(packageFiles)
+			if !codes(diagnostics)["SCHEMA_INVALID"] {
+				t.Fatalf("external alias accepted: %+v", diagnostics)
+			}
+		})
+	}
+}
+
+func TestExternalRequestSchemaUndeclaredAlias(t *testing.T) {
+	contract := "dependencies:\n  other: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\n"
+	packageFiles := assurancePackage(contract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	_, diagnostics := Check(packageFiles)
+	if !codes(diagnostics)["SCHEMA_MISSING"] {
+		t.Fatalf("undeclared external alias accepted: %+v", diagnostics)
+	}
+}
+
+func TestExternalRequestSchemaLinkRejections(t *testing.T) {
+	base := func() (map[string]string, []api2.Export) {
+		return map[string]string{externalSchemaFile: externalSchema}, externalExports()
+	}
+	cases := []struct {
+		name     string
+		contract string
+		files    func() map[string]string
+		exports  func() []api2.Export
+		modify   func(*Snapshot)
+		wantCode string
+	}{
+		{
+			name:     "g4 export target",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports: func() []api2.Export {
+				return []api2.Export{{
+					Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+					Dialect: "g4", Path: externalSchemaFile,
+				}}
+			},
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "non components pointer",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports: func() []api2.Export {
+				return []api2.Export{{
+					Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+					Dialect: "openapi-3.0", Path: externalSchemaFile,
+					Pointer: "#/definitions/SmContextCreateData",
+				}}
+			},
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "dangling export pointer",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports: func() []api2.Export {
+				return []api2.Export{{
+					Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+					Dialect: "openapi-3.0", Path: externalSchemaFile,
+					Pointer: "#/components/schemas/Missing",
+				}}
+			},
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "declared snapshot file missing",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports: func() []api2.Export {
+				return externalExports()
+			},
+			modify: func(snapshot *Snapshot) {
+				delete(snapshot.Files, externalSchemaFile)
+			},
+			wantCode: "DEPENDENCY_FILE_MISSING",
+		},
+		{
+			name:     "snapshot alias not resolved",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports:  func() []api2.Export { return externalExports() },
+			modify: func(snapshot *Snapshot) {
+				snapshot.Alias = "other"
+			},
+			wantCode: "DEPENDENCY_SNAPSHOT_MISSING",
+		},
+		{
+			name:     "old language target",
+			contract: externalContract,
+			files:    func() map[string]string { return map[string]string{externalSchemaFile: externalSchema} },
+			exports:  func() []api2.Export { return externalExports() },
+			modify: func(snapshot *Snapshot) {
+				setSnapshotLanguageTarget(t, snapshot, "connectionagent.io/v1alpha5")
+			},
+			wantCode: "DEPENDENCY_LANGUAGE_TARGET_MISMATCH",
+		},
+		{
+			name:     "ref escapes the snapshot",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {"SmContextCreateData": {"$ref": "../escape.json#/components/schemas/X"}}}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "ref targets an undeclared file",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {"SmContextCreateData": {"$ref": "missing.json#/components/schemas/X"}}}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "ref targets a non-Schema fragment",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "info": {"title": "x"},
+  "components": {"schemas": {"SmContextCreateData": {"$ref": "#/info"}}}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "ref carries sibling keywords",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {
+    "SmContextCreateData": {"$ref": "#/components/schemas/Ue", "type": "object"},
+    "Ue": {"type": "object"}
+  }}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "ref cycle",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {
+    "SmContextCreateData": {"$ref": "#/components/schemas/Ue"},
+    "Ue": {"$ref": "#/components/schemas/SmContextCreateData"}
+  }}
+}`}
+			},
+			exports:  func() []api2.Export { return externalExports() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "JSON-Schema-only keyword",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {"SmContextCreateData": {"$id": "urn:x", "type": "object"}}}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+		{
+			name:     "unsupported JSON-Schema keyword",
+			contract: externalContract,
+			files: func() map[string]string {
+				return map[string]string{externalSchemaFile: `{
+  "components": {"schemas": {"SmContextCreateData": {"type": "object", "if": {"type": "string"}}}}
+}`}
+			},
+			exports:  func() []api2.Export { return externalRequestExportsOnly() },
+			wantCode: "SCHEMA_INVALID",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantCode == "" {
+				t.Skip("placeholder")
+			}
+			files, exports := base()
+			if tc.files != nil {
+				files = tc.files()
+			}
+			if tc.exports != nil {
+				exports = tc.exports()
+			}
+			snapshot := externalSnapshot(t, "1.0.0", files, exports)
+			if tc.modify != nil {
+				tc.modify(&snapshot)
+			}
+			skill := externalSkill(t, tc.contract, nil)
+			_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+			if !codes(diagnostics)[tc.wantCode] {
+				t.Fatalf("expected %s, got %+v", tc.wantCode, diagnostics)
+			}
+		})
+	}
+}
+
+func externalRequestExportsOnly() []api2.Export {
+	return []api2.Export{{
+		Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+		Dialect: "openapi-3.0", Path: externalSchemaFile,
+		Pointer: "#/components/schemas/SmContextCreateData",
+	}}
+}
+
+func setSnapshotLanguageTarget(t *testing.T, snapshot *Snapshot, target string) {
+	t.Helper()
+	manifest, err := api2.DecodeInterfacePackageJSON(snapshot.Files[snapshot.InterfacePackagePath])
+	if err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	manifest.LanguageTarget = target
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	snapshot.Files[snapshot.InterfacePackagePath] = raw
+}
+
+func TestExternalRequestSchemaUnknownExportID(t *testing.T) {
+	root := "$ref: tgpp-common::urn:example:3gpp:Missing\n"
+	packageFiles := assurancePackage(externalContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  root,
+	})
+	result, diagnostics := Check(packageFiles)
+	if len(diagnostics) != 0 || len(result.Skills) != 1 {
+		t.Fatalf("alias spelling is valid before link: %+v", diagnostics)
+	}
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	_, _, _, diagnostics = LinkCapabilities(result.Skills[0], []Snapshot{snapshot})
+	if !codes(diagnostics)["SCHEMA_MISSING"] {
+		t.Fatalf("unknown export id accepted: %+v", diagnostics)
+	}
+}
+
+func TestExternalRequestSchemaBuildFailureHasNoArtifact(t *testing.T) {
+	root := "$ref: tgpp-common::urn:example:3gpp:Missing\n"
+	packageFiles := assurancePackage(externalContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  root,
+	})
+	request := buildRequestFromFiles(packageFiles)
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request.ResolvedDependencies = []api2.ResolvedDependency{externalResolvedDependency(snapshot)}
+	files, result := BuildFiles(request)
+	if result.Success || len(files) != 0 {
+		t.Fatalf("invalid external requestSchema produced an artifact: %+v", result)
+	}
+	if len(result.OutputFiles) != 0 || len(result.DependencyClosure) != 0 {
+		t.Fatalf("failed BuildResult carries closure/output: %+v", result)
+	}
+	if !containsCode(result.Diagnostics, "SCHEMA_MISSING") {
+		t.Fatalf("expected SCHEMA_MISSING, got %+v", result.Diagnostics)
+	}
+}
+
+func TestExternalRequestSchemaDuplicateSnapshotAliasRejected(t *testing.T) {
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	other := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+
+	packageFiles := assurancePackage(externalContractEventWhen, map[string]string{
+		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	request := buildRequestFromFiles(packageFiles)
+	request.ResolvedDependencies = []api2.ResolvedDependency{
+		externalResolvedDependency(snapshot),
+		externalResolvedDependency(other),
+	}
+	files, result := BuildFiles(request)
+	if result.Success || len(files) != 0 {
+		t.Fatalf("duplicate pinned alias produced an artifact: %+v", result)
+	}
+	if !containsCode(result.Diagnostics, "DEPENDENCY_DUPLICATE") && !containsCode(result.Diagnostics, "DEPENDENCY_ID_MISMATCH") {
+		t.Fatalf("duplicate pinned alias not rejected: %+v", result.Diagnostics)
+	}
+
+	// LinkCapabilities is also a public entry point, so it must fail closed on
+	// its own instead of letting the last snapshot win.
+	skill := externalSkill(t, externalContractEventWhen, nil)
+	if _, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot, other}); !codes(diagnostics)["DEPENDENCY_ID_MISMATCH"] {
+		t.Fatalf("duplicate alias accepted at link time: %+v", diagnostics)
+	}
+
+	different := other
+	different.Version = "9.9.9"
+	skill = externalSkill(t, externalContractEventWhen, nil)
+	if _, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot, different}); !codes(diagnostics)["DEPENDENCY_ID_MISMATCH"] {
+		t.Fatalf("conflicting duplicate alias accepted at link time: %+v", diagnostics)
+	}
+}
+
+func TestExternalRequestSchemaArtifactSelfValidation(t *testing.T) {
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result.Diagnostics)
+	}
+	decode := func(t *testing.T) api2.ArtifactManifest {
+		t.Helper()
+		manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+		if err != nil {
+			t.Fatalf("manifest decode: %v", err)
+		}
+		return manifest
+	}
+
+	missingDependency := decode(t)
+	missingDependency.Skills[0].RequestSchema.RootLocation.DependencyID = "missing"
+	if !hasAPICode(api2.ValidateArtifactManifest(missingDependency), "SCHEMA_MISSING") {
+		t.Fatal("OAS3 root with an unknown dependency was accepted")
+	}
+
+	badPointer := decode(t)
+	badPointer.Skills[0].RequestSchema.RootLocation.Pointer = "components/schemas/X"
+	if !hasAPICode(api2.ValidateArtifactManifest(badPointer), "SCHEMA_INVALID") {
+		t.Fatal("OAS3 root with a non-fragment pointer was accepted")
+	}
+
+	resourceDependency := decode(t)
+	resourceDependency.Skills[0].RequestSchema.Resources[0].DependencyID = "missing"
+	if !hasAPICode(api2.ValidateArtifactManifest(resourceDependency), "SCHEMA_MISSING") {
+		t.Fatal("OAS3 resource with an unknown dependency was accepted")
+	}
+
+	duplicate := decode(t)
+	duplicate.Skills[0].RequestSchema.Resources = append(
+		duplicate.Skills[0].RequestSchema.Resources,
+		duplicate.Skills[0].RequestSchema.Resources[0],
+	)
+	if !hasAPICode(api2.ValidateArtifactManifest(duplicate), "SCHEMA_INVALID") {
+		t.Fatal("duplicate OAS3 resource was accepted")
+	}
+
+	projected := decode(t)
+	projected.Skills[0].RequestSchema.Resources[0].ArtifactPath = "skills/demo/compiled/request-schema/g4/resources/1.json"
+	if !hasAPICode(api2.ValidateArtifactManifest(projected), "SCHEMA_INVALID") {
+		t.Fatal("OAS3 resource with a local artifact path was accepted")
+	}
+
+	g4OnlyClosure := decode(t)
+	g4OnlyClosure.DependencyClosure[0].SchemaExports = []api2.SchemaExportRef{{ID: externalRequestID, Dialect: "g4"}}
+	if !hasAPICode(api2.ValidateArtifactManifest(g4OnlyClosure), "SCHEMA_INVALID") {
+		t.Fatal("OAS3 root over a G.4-only closure was accepted")
+	}
+}

@@ -83,6 +83,20 @@ same Schema may not be declared twice, and each `Procedure.inputs` value must be
 an exact `context.<name>[.<path>]` present in the exported Schema. No validator
 ever requires a Host Context package to export a Capability.
 
+A Schema-only package may also back a Skill-owned `requestSchema` **external
+OpenAPI 3.0 root**: the Skill entry file is a single `$ref` alias
+`<declared-alias>::<export-id>` with no sibling Schema keyword, and the export
+must be `dialect: openapi-3.0` with an exact `#/components/schemas/...` pointer.
+The package must therefore publish the original OAS3 file in `files[]`, export
+every Component the selected root can reach, and keep each export pointer exact.
+The Compiler validates the reachable OAS 3.0 Schema Object closure and records the
+pinned `dependencyId + sourceFile + pointer` in the Artifact; it never copies or
+rewrites the OAS3 document. Relevant fail-closed codes: `SCHEMA_INVALID`
+(malformed alias, non-OAS3 target, dangling pointer, unsupported OAS3 keyword,
+reference cycle or escape), `SCHEMA_MISSING` (undeclared alias or unknown export
+id), `DEPENDENCY_SNAPSHOT_MISSING`, and `DEPENDENCY_FILE_MISSING` /
+`DEPENDENCY_FILE_UNEXPECTED` for the snapshot file closure.
+
 ## 4. No digest, no signature
 
 The contract defines **no** `sha256`, `sourceDigest`, `dependencyDigest`,
@@ -142,14 +156,19 @@ produces an artifact. Relevant fail-closed codes:
 | `CAPABILITY_SCHEMA_MISMATCH` | input/output Schema references disagree across exports |
 | `EXPORT_SCHEMA_FILE_MISSING` | a Schema export path is not declared in `files[]` |
 | `EXPORT_INVALID` / `EXPORT_DUPLICATE` / `DUPLICATE_PATH` | export shape or membership invalid |
+| `SCHEMA_INVALID` | Schema export or external OAS3 reference shape/keyword/pointer/cycle invalid |
+| `SCHEMA_MISSING` | an external Schema reference names an undeclared alias or unknown export id |
 | `PATH_INVALID` | non-POSIX or escaping path |
 
 ## 6. What this contract does not cover yet
 
 - **OAS3 Source Bundle dependencies.** The `openapi-3.0` dialect is expressible
-  for Schema exports, but an external Source Bundle dependency kind is absent
-  until SR-031 publishes it. Compiler `/2` rejects any dependency `kind` other
-  than `interface-package`.
+  for Schema exports, and a Skill `requestSchema` may reference such an export
+  through an alias (see §3). A dedicated external Source Bundle dependency
+  `kind` and its wire fields remain absent until SR-031 publishes and freezes
+  them; Compiler `/2` currently rejects any dependency `kind` other than
+  `interface-package`, and a 3GPP Common package must be delivered as a
+  Schema-only Interface Package for now.
 - **Provider release acceptance.** A package that passes `Check` is consumable,
   not "Provider 2.0.0 accepted". G0-06 stays MISSING until the Provider release
   exists and Compiler 3.0.0 consumes the real package.

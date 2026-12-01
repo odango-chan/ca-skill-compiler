@@ -569,6 +569,15 @@ func findSchemaExport(exports []SchemaExportRef, id string) (SchemaExportRef, bo
 	return SchemaExportRef{}, false
 }
 
+func hasSchemaDialect(exports []SchemaExportRef, dialect string) bool {
+	for _, export := range exports {
+		if export.Dialect == dialect {
+			return true
+		}
+	}
+	return false
+}
+
 // validJSONPointerFragment accepts the empty fragment, "#", or a "#/" JSON
 // Pointer whose "~" escapes are exactly "~0" and "~1". An invalid escape is
 // rejected instead of being decoded approximately.
@@ -781,12 +790,36 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 					}
 				}
 			case "openapi-3.0":
-				if requestSchema.RootLocation.IsG4() || !requestSchema.RootLocation.IsOAS3() {
-					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + sourceFile + pointer"))
+				if requestSchema.RootLocation.IsG4() || !requestSchema.RootLocation.IsOAS3() ||
+					!strings.HasPrefix(requestSchema.RootLocation.Pointer, "#/") ||
+					ValidatePath(requestSchema.RootLocation.SourceFile) != nil {
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + package-relative sourceFile + JSON Pointer"))
 				}
+				dependency, ok := closureByID[requestSchema.RootLocation.DependencyID]
+				if !ok {
+					diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", requestSchema.RootLocation.DependencyID, "OAS3 root dependency is absent from dependencyClosure"))
+				} else if !hasSchemaDialect(dependency.SchemaExports, "openapi-3.0") {
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", requestSchema.RootLocation.DependencyID, "OAS3 root dependency declares no openapi-3.0 Schema export"))
+				}
+				seenResources := map[string]bool{}
 				for _, resource := range requestSchema.Resources {
 					if resource.Dialect != "openapi-3.0" || resource.DependencyID == "" || resource.SourceFile == "" || resource.Pointer == "" || resource.ArtifactPath != "" {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 resource must be an external pinned reference"))
+						continue
+					}
+					if !strings.HasPrefix(resource.Pointer, "#/") || ValidatePath(resource.SourceFile) != nil {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a JSON Pointer"))
+					}
+					key := resource.DependencyID + "\x00" + resource.SourceFile + "\x00" + resource.Pointer
+					if seenResources[key] {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource is duplicated"))
+					}
+					seenResources[key] = true
+					resourceDependency, ok := closureByID[resource.DependencyID]
+					if !ok {
+						diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", resource.DependencyID, "OAS3 resource dependency is absent from dependencyClosure"))
+					} else if !hasSchemaDialect(resourceDependency.SchemaExports, "openapi-3.0") {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.DependencyID, "OAS3 resource dependency declares no openapi-3.0 Schema export"))
 					}
 				}
 			default:

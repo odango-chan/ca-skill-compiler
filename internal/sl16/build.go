@@ -47,17 +47,21 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 	manifest := api2.ArtifactManifest{
 		APIVersion:        api2.ArtifactManifestAPIVersion,
 		LanguageTarget:    api2.LanguageTarget,
-		ValidationScope:   defaultValidationScope(),
+		ValidationScope:   api2.ValidationScope{},
 		Generator:         api2.Generator{Name: "ca-skill-compiler", Version: api2.CompilerVersion},
 		DependencyClosure: []api2.Dependency{},
 		Skills:            []api2.SkillArtifact{},
 		OutputFiles:       []api2.OutputFile{},
 	}
+	externalOAS3RequestSchema := false
 	for _, checked := range checkResult.Skills {
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
 		}
 		bindings, contexts, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
+		if checked.RequestSchema != nil && checked.RequestSchema.Dialect == "openapi-3.0" {
+			externalOAS3RequestSchema = true
+		}
 		if hasError(linkDiagnostics) {
 			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(linkDiagnostics)...)
 			return nil, failedResult(failure)
@@ -74,6 +78,7 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 			artifactFiles[path] = data
 		}
 	}
+	manifest.ValidationScope = validationScope(externalOAS3RequestSchema)
 	if len(manifest.Skills) == 0 {
 		return nil, failedResult([]api2.Diagnostic{{
 			Severity: "error", Phase: "C_STATIC", Code: "TARGET_MISSING",
@@ -186,30 +191,40 @@ func VerifyArtifact(request api2.BuildRequest, artifact map[string][]byte) []api
 	return diagnostics
 }
 
-func defaultValidationScope() api2.ValidationScope {
+func validationScope(externalOAS3RequestSchema bool) api2.ValidationScope {
+	validatedPasses := []string{
+		"ca-sl-1.6.0.author-structure",
+		"ca-sl-1.6.0.g4-request-schema",
+		"ca-sl-1.6.0.cel-when",
+		"ca-sl-1.6.0.capability-binding",
+		"ca-sl-1.6.0.context-binding",
+		"ca-sl-1.6.0.procedure-arguments",
+		"ca-sl-1.6.0.source-path-presence",
+		"ca-sl-1.6.0.producer-stage-availability",
+		"ca-sl-1.6.0.predicate-signature",
+		"ca-sl-1.6.0.predicate-local-schema",
+		"ca-sl-1.6.0.predicate-evidence",
+	}
+	notValidated := []string{
+		"runtime-selection",
+		"provider-package-consumption",
+		"production-qualification",
+		"script-registry-binding",
+		"dependency-schema-keyword-validation",
+		"predicate-evidence-guarantee-link",
+	}
+	if externalOAS3RequestSchema {
+		// The external OAS3 link pass really executed for this artifact. The CEL
+		// input descriptor is still G.4-only, so a when that reads input on an
+		// external root fails closed at Check and the obligation is declared
+		// here instead of being silently approximated.
+		validatedPasses = append(validatedPasses, "ca-sl-1.6.0.oas3-request-schema-link")
+		notValidated = append(notValidated, "external-oas3-request-schema-cel-input-descriptor")
+	}
 	return api2.ValidationScope{
-		Status: "STATIC_LANGUAGE_VALIDATION",
-		ValidatedPasses: []string{
-			"ca-sl-1.6.0.author-structure",
-			"ca-sl-1.6.0.g4-request-schema",
-			"ca-sl-1.6.0.cel-when",
-			"ca-sl-1.6.0.capability-binding",
-			"ca-sl-1.6.0.context-binding",
-			"ca-sl-1.6.0.procedure-arguments",
-			"ca-sl-1.6.0.source-path-presence",
-			"ca-sl-1.6.0.producer-stage-availability",
-			"ca-sl-1.6.0.predicate-signature",
-			"ca-sl-1.6.0.predicate-local-schema",
-			"ca-sl-1.6.0.predicate-evidence",
-		},
-		NotValidated: []string{
-			"runtime-selection",
-			"provider-package-consumption",
-			"production-qualification",
-			"script-registry-binding",
-			"dependency-schema-keyword-validation",
-			"predicate-evidence-guarantee-link",
-		},
+		Status:          "STATIC_LANGUAGE_VALIDATION",
+		ValidatedPasses: validatedPasses,
+		NotValidated:    notValidated,
 	}
 }
 
@@ -281,9 +296,13 @@ func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts
 			SourcePath:  "skills/" + checked.Name + "/assurance/contract.yaml",
 			SourceRange: whenSourceRange(checked),
 		}
-		if checked.RequestSchema != nil {
+		// The request-Schema location is evidence for an input-typed when only.
+		// An event-only when never reads input, including on an external OAS3
+		// root, so it must not claim a resolved input location.
+		if checked.RequestSchema != nil && checked.When.InputReferenced {
 			when.RequestSchemaRef = checked.RequestSchema.SourceRef
-			when.ResolvedRequestSchemaLocation = &api2.Location{ArtifactPath: base + "request-schema/g4/root.json"}
+			location := artifact.RequestSchema.RootLocation
+			when.ResolvedRequestSchemaLocation = &location
 		}
 		artifact.When = when
 	}
@@ -293,14 +312,43 @@ func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts
 
 func assembleRequestSchema(checked *CheckedSkill) (*api2.RequestSchemaMetadata, map[string][]byte, []Diagnostic) {
 	base := "skills/" + checked.Name + "/compiled/request-schema/"
-	resources := map[string][]byte{}
 	schema := checked.RequestSchema
+	if schema.Dialect == "openapi-3.0" {
+		// An external OAS3 root is represented by dependency identity, source file
+		// and JSON Pointer only. The original OAS3 bytes stay in the pinned
+		// dependency snapshot: they are never copied, projected or listed as a
+		// Compiler output file (SR-013 AC-013-07 07j).
+		binding := checked.ExternalRequestSchema
+		if schema.External == nil || binding == nil {
+			return nil, nil, []Diagnostic{{
+				Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
+				Path: schema.SourceRef, Message: "external OAS3 requestSchema root has no linked dependency binding",
+			}}
+		}
+		descriptor := &api2.RequestSchemaMetadata{
+			SourceRef: schema.SourceRef, RootDialect: "openapi-3.0",
+			RootLocation: api2.Location{
+				DependencyID: binding.DependencyID,
+				SourceFile:   binding.SourceFile,
+				Pointer:      binding.Pointer,
+			},
+			Resources: append([]api2.SchemaResource{}, binding.Resources...),
+		}
+		return descriptor, nil, nil
+	}
+	if schema.Root == nil {
+		return nil, nil, []Diagnostic{{
+			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
+			Path: schema.SourceRef, Message: "local G.4 requestSchema root is missing",
+		}}
+	}
+	resources := map[string][]byte{}
 	descriptor := &api2.RequestSchemaMetadata{
 		SourceRef: schema.SourceRef, RootDialect: "g4",
 		RootLocation: api2.Location{ArtifactPath: base + "g4/root.json"},
 		Resources:    []api2.SchemaResource{},
 	}
-	if schema.Root != nil && schema.Root.ID != "" {
+	if schema.Root.ID != "" {
 		descriptor.RootLocation.SchemaID = schema.Root.ID
 	}
 	rootJSON, err := schemaNodeJSON(schema.Root.Raw)
@@ -339,10 +387,18 @@ func checkedSourceFiles(checked *CheckedSkill) map[string]bool {
 	if checked.Predicates != nil {
 		files[checked.Predicates.Path] = true
 	}
-	if checked.RequestSchema != nil && checked.RequestSchema.Root != nil {
-		files[checked.RequestSchema.Root.Path] = true
-		for _, resource := range checked.RequestSchema.Resources {
-			files[resource.Path] = true
+	if checked.RequestSchema != nil {
+		if checked.RequestSchema.Dialect == "openapi-3.0" {
+			// The Skill-owned entry file is the single-$ref alias; it is a real
+			// author source even though no local Schema node was normalized.
+			files["skills/"+checked.Name+"/"+checked.RequestSchema.SourceRef] = true
+			return files
+		}
+		if checked.RequestSchema.Root != nil {
+			files[checked.RequestSchema.Root.Path] = true
+			for _, resource := range checked.RequestSchema.Resources {
+				files[resource.Path] = true
+			}
 		}
 	}
 	return files

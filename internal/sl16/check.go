@@ -7,17 +7,21 @@ package sl16
 // Capability linking and procedure graph checks are later passes and are not
 // claimed here.
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // CheckedSkill is one fully checked Assurance Skill.
 type CheckedSkill struct {
-	Name          string
-	Files         map[string][]byte
-	Contract      *Contract
-	Procedure     *Procedure
-	Predicates    *PredicateSet
-	RequestSchema *RequestSchemaClosure
-	When          *WhenProgram
+	Name                  string
+	Files                 map[string][]byte
+	Contract              *Contract
+	Procedure             *Procedure
+	Predicates            *PredicateSet
+	RequestSchema         *RequestSchemaClosure
+	ExternalRequestSchema *ExternalSchemaBinding
+	When                  *WhenProgram
 }
 
 // CheckResult is the checked package. Skill-only packages are structurally
@@ -47,15 +51,49 @@ func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
 		checkProcedure(skill, &diagnostics)
 		closureDiagnostics := []Diagnostic{}
 		if skill.Contract.RequestSchema != nil {
-			closure, schemaDiagnostics := ValidateLocalRequestSchema(skill.Name, skill.Contract.RequestSchema.Path, files)
-			diagnostics = append(diagnostics, schemaDiagnostics...)
-			closureDiagnostics = schemaDiagnostics
-			checked.RequestSchema = closure
+			entryPath := "skills/" + skill.Name + "/" + skill.Contract.RequestSchema.Path
+			external, isExternal, externalDiagnostics := ParseExternalRequestSchema(entryPath, skill.Files[entryPath])
+			if isExternal {
+				diagnostics = append(diagnostics, externalDiagnostics...)
+				closureDiagnostics = externalDiagnostics
+				if external != nil {
+					declared := false
+					for _, dependency := range skill.Contract.Dependencies {
+						if dependency.Alias == external.Alias {
+							declared = true
+							break
+						}
+					}
+					if !declared {
+						diagnostics = append(diagnostics, diag("SCHEMA_MISSING", external.Ref.Path, external.Ref.Node,
+							"requestSchema external reference alias is not declared by the Contract: "+external.Alias))
+						closureDiagnostics = append(closureDiagnostics, Diagnostic{Code: "SCHEMA_MISSING", Path: external.Ref.Path})
+					}
+					checked.RequestSchema = &RequestSchemaClosure{
+						SkillName: skill.Name, SourceRef: skill.Contract.RequestSchema.Path,
+						Dialect: "openapi-3.0", External: external,
+					}
+				}
+			} else {
+				closure, schemaDiagnostics := ValidateLocalRequestSchema(skill.Name, skill.Contract.RequestSchema.Path, files)
+				diagnostics = append(diagnostics, schemaDiagnostics...)
+				closureDiagnostics = schemaDiagnostics
+				checked.RequestSchema = closure
+			}
 		}
 		if skill.Contract.When == nil {
 			continue
 		}
 		source := skill.Contract.When.Ref
+		if checked.RequestSchema != nil && checked.RequestSchema.Dialect == "openapi-3.0" {
+			program, whenDiagnostics := CompileEventOnlyWhen(skill.Contract.When.Expr, source)
+			if program != nil {
+				checked.When = program
+				continue
+			}
+			diagnostics = append(diagnostics, replaceExternalWhenInputDiagnostics(whenDiagnostics)...)
+			continue
+		}
 		switch {
 		case skill.Contract.RequestSchema == nil:
 			program, whenDiagnostics := CompileEventOnlyWhen(skill.Contract.When.Expr, source)
@@ -84,5 +122,23 @@ func sortedDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 		}
 		return left.Code < right.Code
 	})
+	return diagnostics
+}
+
+// replaceExternalWhenInputDiagnostics turns the generic "undeclared input"
+// CEL error into the precise 1.6.0 boundary: an external OAS3 requestSchema has
+// no G.4-derived CEL input descriptor yet. Event-only when keeps working; a when
+// that reads input fails closed instead of being typed approximately.
+func replaceExternalWhenInputDiagnostics(diagnostics []Diagnostic) []Diagnostic {
+	for _, diagnostic := range diagnostics {
+		if !strings.Contains(diagnostic.Message, "input") {
+			continue
+		}
+		return []Diagnostic{{
+			Severity: "error", Phase: "C_STATIC", Code: "CEL_INVALID",
+			Path: diagnostic.Path, Line: diagnostic.Line, Column: diagnostic.Column,
+			Message: "external OpenAPI 3.0 requestSchema input typing is not implemented; use an event-only when or a local G.4 requestSchema (AC-013-06 PARTIAL)",
+		}}
+	}
 	return diagnostics
 }

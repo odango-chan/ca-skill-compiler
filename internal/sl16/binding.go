@@ -57,11 +57,12 @@ type capabilityUse struct {
 	kind string
 }
 
-// LinkCapabilities resolves every Procedure Capability use to one Callable and
-// every Contract.contexts entry to one exact Schema export. Capability binding
-// emission is unique per Capability id, but every Procedure use is still stage
-// checked: an operation and an observation that name the same Capability may
-// never hide a phase conflict behind the first successful use.
+// LinkCapabilities resolves every Procedure Capability use to one Callable,
+// every Contract.contexts entry to one exact Schema export, and an external
+// OpenAPI 3.0 requestSchema root to its exact dependency Schema export.
+// Capability binding emission is unique per Capability id, but every Procedure
+// use is still stage checked: an operation and an observation that name the same
+// Capability may never hide a phase conflict behind the first successful use.
 func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []ContextBinding, []PackageClosure, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	if skill == nil || skill.Contract == nil {
@@ -69,6 +70,11 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 	}
 	resolved, resolveDiagnostics := resolveSnapshots(skill, snapshots)
 	diagnostics = append(diagnostics, resolveDiagnostics...)
+	externalBinding, externalClosures, externalDiagnostics := linkExternalRequestSchema(skill, resolved)
+	diagnostics = append(diagnostics, externalDiagnostics...)
+	if externalBinding != nil {
+		skill.ExternalRequestSchema = externalBinding
+	}
 
 	uses := []capabilityUse{}
 	if skill.Procedure != nil {
@@ -117,7 +123,9 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 	if !hasError(diagnostics) {
 		diagnostics = append(diagnostics, validateProcedureArguments(skill, resolved, bindings, contexts)...)
 	}
-	return bindings, contexts, closureProjection(resolved, usedCallables, usedSchemas), sortedDiagnostics(diagnostics)
+	closure := closureProjection(resolved, usedCallables, usedSchemas)
+	closure = append(closure, externalClosures...)
+	return bindings, contexts, closure, sortedDiagnostics(diagnostics)
 }
 
 func markUsed(set map[string]map[string]bool, dependencyID, id string) {
@@ -134,6 +142,27 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 	diagnostics := []Diagnostic{}
 	byAlias := map[string]Snapshot{}
 	for _, snapshot := range snapshots {
+		if existing, ok := byAlias[snapshot.Alias]; ok {
+			// Last-one-wins would let a caller swap the pinned bytes behind the
+			// same alias, so a duplicate alias fails the Build closed. The
+			// Runtime recovery entry already applies the same rule.
+			if existing.StablePackageID != snapshot.StablePackageID ||
+				existing.Version != snapshot.Version ||
+				existing.Publisher != snapshot.Publisher {
+				diagnostics = append(diagnostics, Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+					Path:    skill.Contract.Path,
+					Message: "the same dependency alias resolved to two different immutable snapshots: " + snapshot.Alias,
+				})
+				continue
+			}
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+				Path:    skill.Contract.Path,
+				Message: "the same dependency alias was resolved more than once: " + snapshot.Alias,
+			})
+			continue
+		}
 		byAlias[snapshot.Alias] = snapshot
 	}
 	resolved := []resolvedSnapshot{}
