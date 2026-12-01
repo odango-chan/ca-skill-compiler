@@ -45,4 +45,27 @@ GOWORK=off PROVIDER_RC_PACKAGE=/path/to/provider-2.0.0-rc.1/interface \
 ```
 
 Without `PROVIDER_RC_PACKAGE` the test is **skipped / NOT_RUN**, never PASS.
-CI does not have the private Publisher working tree, so it stays NOT_RUN there.
+
+## Native Publisher `/2` Interface Package (real, no derivation)
+
+`TestRealPublisherInterfacePackage` consumes the Publisher's **native**
+`connectionagent.io/interface-package/2` output byte-for-byte: it decodes the
+real `package.json`, validates it with `ValidateInterfacePackage`, binds each
+Capability's required Callable inputs from the declared Schema exports, and runs
+Build/Verify. Nothing is derived: the manifest is exactly what the Publisher
+emitted.
+
+```bash
+# the directory containing the Publisher's package.json (its interface/ dir)
+GOWORK=off PUBLISHER_INTERFACE_PACKAGE=/path/to/interface-package-2/interface \
+  go test ./tests/provider -run TestRealPublisherInterfacePackage -count=1 -v
+```
+
+Without `PUBLISHER_INTERFACE_PACKAGE` the test is **skipped / NOT_RUN**. The
+Compiler integration workflow checks out the public `ca-client-tools` repository
+at a pinned commit, builds its release generator, emits the `/2` package and runs
+this gate for real (see `.github/workflows/ca-sl-v1alpha5-wait-ast.yml`).
+
+Passing this gate proves the Publisher package is **consumable**, not Provider
+2.0.0 accepted: `G0-06` stays MISSING until a released Provider package is
+consumed and independently accepted.

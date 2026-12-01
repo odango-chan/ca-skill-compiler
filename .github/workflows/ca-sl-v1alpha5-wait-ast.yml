@@ -80,5 +80,33 @@ jobs:
           CGO_ENABLED: "0"
         run: node scripts/chromium-api2.mjs
 
+      # Real Publisher -> Compiler hand-off: check out the public Publisher
+      # repository at a pinned commit, emit its native
+      # connectionagent.io/interface-package/2 package, and consume it with the
+      # frozen /2 contract. A consumable package is not Provider 2.0.0 accepted;
+      # G0-06 stays MISSING.
+      - name: Checkout pinned Publisher /2 producer
+        uses: actions/checkout@v4
+        with:
+          repository: odango-chan/ca-client-tools
+          ref: a9d4fde8107024fc345007a2f8d31c7f3688387d
+          path: .publisher
+          fetch-depth: 1
+
+      - name: Generate the Publisher native /2 Interface Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd .publisher && GOWORK=off CGO_ENABLED=0 go run ./cmd/ca-client-tools-release generate \
+            --catalog contracts/provider-bindings/v3/provider-bindings.yaml \
+            --out "$GITHUB_WORKSPACE/.publisher-package" \
+            --version 2.0.0-rc.1 --provider-version 2.0.0-rc.1)
+
+      - name: Consume the real Publisher /2 Interface Package
+        env:
+          GOWORK: "off"
+          PUBLISHER_INTERFACE_PACKAGE: ${{ github.workspace }}/.publisher-package/interface
+        run: go test ./tests/provider -run TestRealPublisherInterfacePackage -count=1 -v
+
       - name: Diff check
         run: git diff --check
