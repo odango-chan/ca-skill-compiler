@@ -331,6 +331,8 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 2. 或重新评审「`arguments` 是否必须绑定 Callable Input Schema 的全部 required 属性」这条 #63 引入的语义（若允许 Host 运行期补齐，则应显式记录在 EC02 / Artifact 契约中）。
 3. 在决定之前，AC-029-10 与「Owner 1.6.0 真实 Package 消费」门槛保持 **NOT_REPRODUCED / NOT_RUN**，不得按既有文档写成 PASS。
 
+**修复跟踪（2026-12-01）**：CA-SL 1.6.0 §5.3 / §6.2 明确要求每个调用点的 `arguments` 参数名/数量/类型匹配目标 Callable Input Schema，因此上述第 1 项是唯一符合冻结规范的修法（不是语义变更）。已提交独立修复 [Compiler #67](https://github.com/odango-chan/ca-skill-compiler/pull/67)：派生 Procedure 用 `Contract.contexts` + `inputs` 绑定真实 Owner input Schema 的 required 属性，并用 pinned 资产复测 `TestRealOwner16Binding` PASS（22/22 binding、44 Schema exports、Verify 通过）；同时补上 integration workflow 的 `tests/**` 路径过滤器。该 PR 待独立复评；合入后本节的 NOT_REPRODUCED 可恢复为「本地 PASS（TEST_FIXTURE_ONLY 派生）」，CI Owner 步骤仍为 NOT_RUN（无 token）。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
@@ -387,3 +389,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | `043475f` | §5.9 | 新增 `FuzzExternalOAS3WhenTyping` 模糊测试：45s / 30,851 execs 无 crash，覆盖随机 Schema bytes 与 when 表达式下的无 panic、无部分 Artifact 与字节确定性 | 07d 类型推导接收不可信 pinned Schema 字节，需证明畸形输入只 fail-closed 而不崩溃 |
 | 2026-12-01 | `ceb681b` | §3 | AC-013-02 行同步 PR #65 状态：Script Registry 输入绑定与 Predicate Evidence guarantee 归属已实现、待独立复评；明确本分支基于 main 未包含该实现，`notValidated` 在 #65 合并后需移入 validatedPasses | 避免复评把"本分支未包含"误读为"实现仍不存在"，同时不把 #65 的实现写成已合并或 AC PASS |
 | 2026-12-01 | `23bf335` | §3、§5、§5.10 | 新增 §5.10 Owner 1.6.0 门禁复现性审计：pinned 资产下 `tests/owner` 在 main/#65/#66/合并树上均 FAIL（`arguments: {}` vs required Callable inputs）；AC-029-10 与 Owner 门槛改为 NOT_REPRODUCED，待复评决定修正 fixture 或参数语义 | 既有文档"本地 PASS"不可复现，且 CI Owner 门禁 NOT_RUN 掩盖了该缺口；必须如实记录而不是继续沿用旧 PASS |
+| 2026-12-01 | `bfe3407` | §5.10 | 补记修复跟踪：CA-SL 1.6.0 §5.3/§6.2 已明确 arguments 必须匹配目标 Callable Input Schema，故修正 fixture 是唯一符合冻结规范的修法；独立修复 PR #67 已在 pinned 资产下复测 PASS，待复评合入后恢复"本地 PASS"表述 | 修复已存在时必须让证据文档指向它，避免复评误以为缺口仍待决定方案 |
