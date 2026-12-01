@@ -25,6 +25,21 @@
 | SR-031 | success（run 46641804812；结构 gate） | failure（run 46641870878）：`CA_OPENAMSM_READ_TOKEN missing` |
 | Provider 2.0.0 | dry-run **success**（run 46648768409；`dry_run_ref=main`；artifact 12,066,679 B；真实 Compiler `/2` 门禁 PASS；未发布）。注：首次 dry-run 46645589317 失败暴露旧 `runtime/` 布局缺陷，已修复（PR #54） | failure（run 46644210255）：`PROVIDER_RELEASE_APPROVED not 'true'` |
 
+## 2.1 dry-run 发布资产的独立复核（不信任 workflow 输出）
+
+对两条 dry-run 的 workflow artifact 做**独立脚本复核**（Python stdlib；下载后重新计算/解析）：
+
+| 检查 | Compiler（run 46641006536） | Provider（run 46648768409） |
+|---|---|---|
+| `SHA256SUMS` 覆盖范围 | 恰为 7 个资产，逐项哈希匹配 | 恰为 4 个资产，逐项哈希匹配 |
+| 资产布局 | 四平台 `skillc2` + WASM + `wasm_exec` + contracts zip | 三平台归档 + OS-neutral interface zip |
+| 内容载体 digest/trust 字段 | contracts zip 内 JSON **0 命中**；5 份 schema + contract-package + README + PROVIDER-HANDOFF | `package.json`/schemas **0 命中**；`files[]` 仅含 `path` |
+| `/2` 身份 | contracts zip 条目全部位于 `contracts/2/` | `apiVersion=interface-package/2`、`languageTarget=v1.6.0`、`publisher.kind=provider` |
+| 归档内容 | — | 无历史 `runtime/` 树、无 `tool-catalog.yaml`/`capabilities.json`；三个平台归档与 standalone zip 的 `interface/` 树**逐字节一致** |
+| runtime bindings | — | `ca.tool-provider-runtime-bindings/v2`，全部 `$ref` 指向 archive 内 `interface/schemas/*` 且可解析 |
+
+结论：dry-run 资产在独立复核下满足发布就绪资料中的全部不变量；**仍是 dry-run（未发布）**。
+
 ## 3. AC 真实状态（不得升级）
 
 | AC | 状态 | 说明 |
