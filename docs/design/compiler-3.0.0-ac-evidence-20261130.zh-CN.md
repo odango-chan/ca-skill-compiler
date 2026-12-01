@@ -33,6 +33,7 @@
 | PR #63 合并后 main | `f14ab483c3f508bb6c2597ba7950a465d18f6ee7`（本增量基线） |
 | 本增量分支 | `feat/compiler-sl16-script-evidence-20261201` |
 | 本增量代码 Head | `93c306b185fc8fdcc68807c326bd905695e4c084`（Script Registry + Evidence guarantee；本地全量测试通过） |
+| 本增量测试补充 Head | `3233b1d529f16e8757e70be1ee59f1aabf257a12`（仅测试 fixture：Chromium / Python interop 注册 transform Script） |
 | 本增量实施 PR | [Compiler #65](https://github.com/odango-chan/ca-skill-compiler/pull/65)（Draft；Head 由 PR 字段固定，独立复评前不转 Ready、不合并） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
@@ -46,6 +47,12 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
+| Compiler 3.0.0 official input gates（本增量测试补充 Head） | [46568419999](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46568419999) | `3233b1d` | success | 官方资产 digest + 24 Golden + pinned Python 环境 + Go→Python interop；Owner step **skipped / NOT_RUN**（`OWNER_RELEASE_TOKEN` 未配置） |
+| CA Skill Compiler integration acceptance（本增量测试补充 Head） | [46568420021](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46568420021) | `3233b1d` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、**API2 Chromium Build+Inspect parity** |
+| Documentation integrity（本增量测试补充 Head） | [46568420012](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46568420012) | `3233b1d` | success | Markdown 链接与公共文档索引 |
+| Compiler 3.0.0 official input gates（首次 push 的代码 Head，失败后由测试补充修复） | [46567530163](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46567530163) | `93c306b` | failure（如实记录） | Go→Python interop fixture 未注册 transform Script → `SCRIPT_CONTRACT_INVALID`；已在 `3233b1d` 修复，未进入产品代码 |
+| CA Skill Compiler integration acceptance（首次 push 的代码 Head，失败后由测试补充修复） | [46567530151](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46567530151) | `93c306b` | failure（如实记录） | `scripts/chromium-api2.mjs` fixture 未注册 transform Script → Native build `SCRIPT_CONTRACT_INVALID`；已在 `3233b1d` 修复 |
+| Documentation integrity（首次 push 的代码 Head） | [46567530212](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46567530212) | `93c306b` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates（第七轮测试补充 Head） | [46556941979](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556941979) | `0ef0009` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
 | CA Skill Compiler integration acceptance（第七轮测试补充 Head） | [46556942034](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942034) | `0ef0009` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
 | Documentation integrity（第七轮测试补充 Head） | [46556942081](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942081) | `0ef0009` | success | Markdown 链接与公共文档索引 |
@@ -275,13 +282,16 @@ PR #63 合并后，AC-013-02 的剩余两项按独立实施入口处理：Script
 | Manifest 自校验 / Verify | `/2` Schema 与 Go codec 校验 Script/Schema artifact 是 `compiledFiles`、source 在 `sourceFiles`、transform 必须有 outputSchema、predicate 不得有、evidence binding 与 closure 的 export/owner/sourcePath 一致；Verify 拒绝篡改的脚本字节 | `TestScriptArtifactSelfValidationAndTamper`、`TestEvidenceArtifactSelfValidation`、`TestBuildIsByteDeterministicAndVerifyRejectsTamper` |
 | 验证范围 | `validatedPasses` 增加 `ca-sl-1.6.0.script-registry`、`ca-sl-1.6.0.script-contract`、`ca-sl-1.6.0.predicate-evidence-guarantee-link`；`notValidated` 移除 `script-registry-binding` / `predicate-evidence-guarantee-link`，新增 `script-execution` | `TestScriptRegistryBindsTransformAndBuildsArtifact`（scope 断言） |
 
-本增量本地执行：
+本增量本地执行（代码 Head `93c306b`；测试补充 Head `3233b1d`）：
 
 ```text
 GOWORK=off go test ./... -count=1   -> 全部包 PASS
 GOWORK=off go vet ./...             -> 退出 0
 gofmt -l <changed files>            -> 无输出
+node scripts/chromium-api2.mjs      -> {"status":"PASS", "outputFiles":9, "inspectDependencies":1}
 ```
+
+CI（`3233b1d`）：official input gates 46568419999 / integration 46568420021 / documentation 46568420012 全部 success；official workflow 实际执行 CA-SL 资产 digest、24 Golden、pinned Python 环境与 Go→Python interop；Owner 私有包步骤仍 **skipped / NOT_RUN**（`OWNER_RELEASE_TOKEN` 未配置），不计 PASS。首次 push 的 `93c306b` 在 Chromium 与 Python interop fixture 上失败，原因是这两处测试 fixture 未随新规则注册 transform Script；修复仅改测试 fixture（`3233b1d`），产品实现未变。
 
 `/2` 新增字段是 **additive candidate**：`skills[].scripts[]`、`skills[].evidenceGuarantees[]`、`dependencyClosure[].evidenceGuaranteeExports[]` 以及 `script-source` / `script-schema` role。EC02 / SR-013 当前没有这些字段名，因此本增量只把它们记录为“待独立评审确认的候选”，不冻结、不宣称正式 Artifact。
 
@@ -327,5 +337,6 @@ gofmt -l <changed files>            -> 无输出
 
 | 日期 | 修改前 Head | 章节 | 修改内容 | 原因 |
 |---|---|---|---|---|
+| 2026-12-01 | `3233b1d529f16e8757e70be1ee59f1aabf257a12` | §1、§5.9、§8 | 回填本增量 CI：`3233b1d` 三套工作流 success；如实记录 `93c306b` 首次 push 的 Chromium / interop fixture 失败与测试补充修复 | CI 实际执行必须按真实 Head 记录，不能只写本地 PASS；失败原因与修复范围也要可追溯 |
 | 2026-12-01 | `93c306b185fc8fdcc68807c326bd905695e4c084` | 文档头、§1、§2、§3、§5.9、§6、§7、§8 | 在 PR #63 合并后的 `main@f14ab48` 上记录 Script Registry 与 Predicate Evidence guarantee 实施：registry/引用/参数/inputSchema/guarantee 链接、Artifact additive 字段、validationScope、测试与未验证边界；AC-013-02 改为“实现完成，待独立复评” | PR #63 合并时 AC-013-02 的剩余未实现项明确为 Script Registry 输入绑定与 Evidence guarantee 归属；本增量按独立实施 PR #65 收敛，不把实现当成独立复评 PASS |
 | 2026-12-01 | `2edf723c554211c712c7c54d9cc2c92334ea50ef` | §3、§7、§8 | 将 AC-013-02 当前状态同步至第六、七轮独立复评结论；明确 Runtime P1 已关闭而 AC 仍 PARTIAL 的未实现原因；将第七轮复评请求归档为历史记录并列出最终定向复评范围 | 最终定向复评发现活动 AC 表与后续评审记录时点不一致，且已完成请求仍显示为当前待办 |
