@@ -62,6 +62,17 @@ func buildWhenArtifact(t *testing.T, skill, when, schema string) ([]byte, []byte
 		"skills/" + skill + "/assurance/contract.yaml":  []byte("when: '" + when + "'\nrequestSchema: schemas/req.schema.yaml\n"),
 		"skills/" + skill + "/assurance/procedure.yaml": []byte(fixtureProcedure),
 		"skills/" + skill + "/schemas/req.schema.yaml":  []byte(schema),
+		"skills/" + skill + "/scripts/manifest.yaml": []byte(`scripts:
+  transform:
+    file: scripts/transform.py
+    entrypoint: run
+    purpose: transform
+    inputSchema: schemas/transform-input.schema.yaml
+    outputSchema: schemas/transform-output.schema.yaml
+`),
+		"skills/" + skill + "/scripts/transform.py":                 []byte("def run(value=None):\n    return {}\n"),
+		"skills/" + skill + "/schemas/transform-input.schema.yaml":  []byte(`{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}`),
+		"skills/" + skill + "/schemas/transform-output.schema.yaml": []byte(`{"type":"object","additionalProperties":false,"properties":{}}`),
 	}
 	request := api2.BuildRequest{
 		APIVersion: api2.BuildRequestAPIVersion, LanguageTarget: api2.LanguageTarget,
@@ -189,6 +200,17 @@ func TestGoPythonCheckedExprInterop(t *testing.T) {
 		"skills/demo/assurance/contract.yaml":  []byte("when: '" + fixtureWhen + "'\nrequestSchema: schemas/req.schema.yaml\n"),
 		"skills/demo/assurance/procedure.yaml": []byte(fixtureProcedure),
 		"skills/demo/schemas/req.schema.yaml":  []byte(fixtureSchema),
+		"skills/demo/scripts/manifest.yaml": []byte(`scripts:
+  transform:
+    file: scripts/transform.py
+    entrypoint: run
+    purpose: transform
+    inputSchema: schemas/transform-input.schema.yaml
+    outputSchema: schemas/transform-output.schema.yaml
+`),
+		"skills/demo/scripts/transform.py":                 []byte("def run(value=None):\n    return {}\n"),
+		"skills/demo/schemas/transform-input.schema.yaml":  []byte(`{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}`),
+		"skills/demo/schemas/transform-output.schema.yaml": []byte(`{"type":"object","additionalProperties":false,"properties":{}}`),
 	}
 	request := api2.BuildRequest{
 		APIVersion: api2.BuildRequestAPIVersion, LanguageTarget: api2.LanguageTarget,

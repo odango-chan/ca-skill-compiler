@@ -1,4 +1,4 @@
-﻿// CA-SL 1.6.0 /2 Chromium Worker parity harness.
+// CA-SL 1.6.0 /2 Chromium Worker parity harness.
 //
 // It builds the api2 native CLI and the api2 WASM worker, runs the same
 // BuildRequest through a real headless Chromium Web Worker and through the
@@ -32,6 +32,12 @@ function buildRequest() {
     // fixture; the optional array keeps the optional-array presence wrapper and
     // repeated-item mapping in it too.
     'skills/demo/schemas/req.schema.yaml': 'type: object\nadditionalProperties: false\nproperties:\n  optionalField:\n    type: [string, "null"]\n  optionalArray:\n    type: array\n    items:\n      type: string\n',
+    // A referenced Script keeps the Script Registry artifact projection in the
+    // Native/WASM byte comparison.
+    'skills/demo/scripts/manifest.yaml': 'scripts:\n  transform:\n    file: scripts/transform.py\n    entrypoint: run\n    purpose: transform\n    inputSchema: schemas/transform-input.schema.yaml\n    outputSchema: schemas/transform-output.schema.yaml\n',
+    'skills/demo/scripts/transform.py': 'def run(value=None):\n    return {}\n',
+    'skills/demo/schemas/transform-input.schema.yaml': '{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}',
+    'skills/demo/schemas/transform-output.schema.yaml': '{"type":"object","additionalProperties":false,"properties":{}}',
   };
   const encoded = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))
