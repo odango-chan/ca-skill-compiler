@@ -38,7 +38,7 @@
 | 追踪 Issue | #62（OPEN） |
 | 合并基线（main） | `0edefe7`（#68 合并后）；串行合并顺序 #67 → #69 → #65 → #66 → #68 |
 | 合并提交 | #67 `6c315b3`、#69 `8c71882`、#65 `fe0aeb1`、#66 `0ddfc8b`（rebase head `8f9dc25`）、#68 `0edefe7`（rebase head `cc94c7a`） |
-| 跨仓基线（第十轮） | `ca-client-tools@a9d4fde`（Publisher `/2` 合并）、`ca-skills@8bae7fb`（SR-031 工具合并）、`ca-runtime@0a880e7`（`/2` 最小消费包合并）；均未发布 Release |
+| 跨仓基线（第十/十一轮） | `ca-client-tools@b3314ad`（Publisher `/2` + 真实 pinned-Compiler CI 门禁）、`ca-skill-compiler@a7c6a84`（真实 Publisher 原生 `/2` 包消费门禁）、`ca-skills@8bae7fb`（SR-031 工具合并）、`ca-runtime@0a880e7`（`/2` 最小消费包合并）；均未发布 Release |
 | 独立复评 | #67 Review `6127560746`（APPROVE_FOR_MERGE）；#69 `6127561086`（APPROVE_FOR_MERGE）；#65×#66 联合复评 `6127596037`（PAIR_APPROVED_FOR_SERIAL_MERGE）+ #66 rebase 复审评论；#68 `6127596406`（APPROVE_FOR_MERGE）+ rebase 复审评论。全部 0 P1，P2 为非阻断整改项 |
 | CA-SL 正式输入 | `ca-sl-1.6.0` → `ce6301fd83f7e214044c7c13c3dcc400a6ec0b95` |
 | Owner 正式输入 | `owner-mas-1.6.0` → `989e064cc02d4851d1e334a226bbcfd37524d5a3` |
@@ -373,7 +373,7 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | Publisher `/2` | **IMPLEMENTED CANDIDATE + 真实跨仓消费门禁**，`ca-client-tools@a9d4fde` | 生成包无 digest；pinned schema blob 一致；Publisher CI 检出 pinned Compiler `996b536` 构建 `skillc2` 真实执行 `/2` 链接门禁（linux+windows）；Compiler CI 检出 pinned Publisher 生成 native `/2` 包并执行 `TestRealPublisherInterfacePackage`（真实 manifest，非派生） | 未发布 Provider 2.0.0 Release；G0-06 MISSING |
 | Source Bundle（SR-031） | 发布工具 + 候选锁已合并 `ca-skills@8bae7fb` | 真实源快照 commit `dc83ccbf` + 四文件 blob/字节数核验；`--release` fail-closed 退出 1；3GPP 原件未入库 | 源锁未签认、锁格式仍提案、未发布 Bundle → AC-013-07 的 07a/07b/07g 仍 BLOCKED |
 | Runtime `/2` 消费 | 最小 fail-closed 消费包 + gap 分析已合并 `ca-runtime@0a880e7` | 新包测试 ok / vet clean；gap 分析列出 5 项 P1（无 `/2` 消费面、digest 冲突、无 manifest 自校验、无 Interface Package 消费、无 Context recovery） | RuntimeHost/ArtifactResolver 未接线；`scripts[]`/`evidenceGuarantees[]` 未冻结；无真实 artifact / live E2E → AC-013-03 仍候选 |
-| Skill Studio `/2` | 未开始（无独立 `/2` 实现仓库/进度） | — | 消费闭环缺口 |
+| Skill Studio `/2` | **BLOCKED_EXTERNAL_INPUT（按 Studio 自身治理）**：`ca-skill-studio-demo` 为独立仓，Issue [#308](https://github.com/odango-chan/ca-skill-studio-demo/issues/308) 已定义 "CA-SL 1.6.0-only + Compiler 3.0.0 API `/2`" 迁移目标，但明确要求 **等正式 G0 契约输入**、不得对未冻结 Compiler `/2` DTO/Manifest/Build API 启动产品集成；Studio main 仍为历史 v1alpha5/Compiler v2.0.2 实现 | Issue #308 的基线仍成立（Compiler `/2` 仍是 FREEZE_CANDIDATE、无 Release；Publisher 已原生输出 `/2` 但未发布） | 需先完成 `/2` 契约正式冻结/发布授权，Studio 才能启动迁移；当前不构成"可实施" |
 
 **结论**：`/2` 的"生产端（Compiler/Publisher）→ 源资产（SR-031，未发布）→ 消费端（Runtime，未接线）→ Studio（未开始）"尚未形成完整闭环；本文件不把上述任一环节写成 PASS。
 
@@ -437,3 +437,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | 第九轮（合并后） | DeepSeek Harness（lead） | 文档头、§1、§1.2、§3、§4、§5、§5.11、修订记录 | 记录 #67/#69/#65/#66/#68 串行合并（main `0edefe7`）、独立复评留痕与 0 P1 结论、合并后本机真实 Owner/Provider 门禁 PASS、三 workflow CI success；AC-029-10 由 NOT_REPRODUCED 更正为本机真实资产 PASS（CI NOT_RUN）；AC 状态不升级，发布未授权 | 关闭联合复评的 3 个 P2 文档项并固定合并证据时点；防止把合并/CI 写成 AC PASS | Compiler #65/#66/#67/#68/#69；Issue #62；§1.2 |
 | 2026-12-01 | 第十轮（跨仓） | DeepSeek Harness（lead） | §1、§5、§5.12、修订记录 | 记录跨仓并行落地：Publisher `/2` 原生输出（ca-client-tools #49 `a9d4fde`）、SR-031 Source Bundle 工具/候选锁（ca-skills #92 `8bae7fb`）、Runtime `/2` 最小消费包（ca-runtime #178 `0a880e7`）；Publisher 门槛由 BLOCKED 更正为 IMPLEMENTED CANDIDATE（仍未发布/未验收）；新增 §5.12 闭环状态表 | 把真实进展写入证据矩阵，同时保持 Release/Tag、Provider 2.0.0、AC-013-03/07 的阻塞状态 | Issue #62；ca-client-tools#45；ca-skills#92；ca-runtime#178 |
 | 2026-12-01 | 第十一轮（真实跨仓门禁） | DeepSeek Harness（lead） | §5、§5.12、修订记录 | 把 Publisher `/2` 与 Compiler 的消费关系从"单侧候选"升级为双向真实跨仓 CI 门禁：Publisher CI 检出 pinned Compiler `996b536` 构建 `skillc2` 执行 `/2` 链接；Compiler CI 检出 pinned Publisher `a9d4fde` 生成 native `/2` 包并新增 `TestRealPublisherInterfacePackage` 消费（真实 manifest，非派生） | 消除"CI 无法验证跨仓 `/2` 消费"的缺口；仍不升级 Provider 2.0.0/G0-06/任何 AC | ca-client-tools #49/#50；Issue #62；tests/provider |
+| 2026-12-01 | 第十二轮（Studio 状态 + 双向门禁基线） | DeepSeek Harness（lead） | §1、§5.12、修订记录 | 把 Skill Studio 行由"未开始"更正为 **BLOCKED_EXTERNAL_INPUT（按 Studio Issue #308 自身治理等待正式 G0 契约）**，并记录其当前基线仍为 v1alpha5/v2.0.2；跨仓基线更新为已合并的双向真实 CI 门禁（Publisher `b3314ad` / Compiler `a7c6a84`） | 让闭环状态表反映真实治理阻塞而非"未开始"，避免误派未冻结契约的 Studio 集成工作 | ca-skill-studio-demo#308；ca-client-tools#50；Compiler #72；Issue #62 |
