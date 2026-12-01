@@ -34,6 +34,7 @@
 | 本增量分支 | `feat/compiler-sl16-script-evidence-20261201` |
 | 本增量代码 Head | `93c306b185fc8fdcc68807c326bd905695e4c084`（Script Registry + Evidence guarantee；本地全量测试通过） |
 | 本增量测试补充 Head | `3233b1d529f16e8757e70be1ee59f1aabf257a12`（仅测试 fixture：Chromium / Python interop 注册 transform Script） |
+| 本增量证据 Head | PR #65 Head（docs-only；代码/测试 CI 固定引用 `3233b1d`，最终 Head 由 PR 字段固定） |
 | 本增量实施 PR | [Compiler #65](https://github.com/odango-chan/ca-skill-compiler/pull/65)（Draft；Head 由 PR 字段固定，独立复评前不转 Ready、不合并） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
@@ -79,6 +80,8 @@
 | Documentation integrity（reviewed Head） | [46381396669](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46381396669) | `e4b593a` | success | Markdown 链接 |
 
 `env-openamsm` 为私有仓库，官方 Owner 资产无法匿名下载。工作流因此在 `OWNER_RELEASE_TOKEN` 未配置时发布显式 NOT_RUN notice，并把 Owner 消费步骤标为 skipped，**不**把它写成 PASS。
+
+`3233b1d` 是固定的代码 + 测试 CI Head。其后的 `ef8a4fd` 只改文档（证据矩阵 / contracts README / Provider handoff），不改变生产代码或测试；该 Head 的三套工作流（46569001422 official / 46569001539 integration / 46569001392 documentation）同样 success。PR #65 的最终 Head 由 PR 字段固定；本表只把 `3233b1d` 作为代码/测试证据的稳定引用，避免把 docs-only Head 当成新的实现证据。
 
 ## 2. `/2` 机器契约（AC-013-03）
 
