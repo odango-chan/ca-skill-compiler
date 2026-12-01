@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**POST_MERGE_EVIDENCE（第九轮：Compiler #65/#66/#67/#68/#69 已按串行顺序合并；独立复评已记录、P2 待整改；不改变 SR-013 / SR-029 状态，不构成 AC PASS，不表示已发布）**。
+> 状态：**POST_MERGE_EVIDENCE（第 28 轮：Compiler 3.0.0 / API `/2` 收尾合并完成、三条受保护发布路径与发布二进制跨资产/逐字节复现证据齐备；仍未创建 Tag/Release、契约仍 FREEZE_CANDIDATE、不改变 SR-013 / SR-029 状态，不构成 AC PASS，不表示已发布）**。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -95,6 +95,14 @@
 | 三个 workflow | main `0edefe7`（#68 merge，最终基线） | success | run 46610757624 / 46610757617 / 46610757595 |
 | 真实 Owner 1.6.0 门禁 | 本机合并基线 `0edefe7` + pinned `owner-mas-1.6.0` | **PASS**（22/22 binding、44 Schema exports、Verify 通过、无 digest），CI Owner step 仍 NOT_RUN（`OWNER_RELEASE_TOKEN` 未配置） | §4 本机实测 |
 | 真实 Provider 2.0.0-rc.1 candidate 消费 | 本机合并基线 `0edefe7` + `ca-client-tools/dist/provider-2.0.0-rc.1/interface` | **PASS（TEST_FIXTURE_ONLY）**；不是 Provider 2.0.0 验收，G0-06 仍 MISSING | §4 本机实测 |
+
+| 当前 Compiler 基线（第 28 轮） | `6d31737`（main；含发布流水线 #81、闭环矩阵 #82–#85） |
+| 当前 Publisher 基线 | `99541d9`（main；原生 `/2` 输出 + 授权门禁 + dry-run 布局修复） |
+| 当前 SR-031 基线 | `e9a5bf9`（main；工具/候选锁/bridge/readiness + guarded release） |
+| 当前 Runtime 基线 | `ce919a4`（main；consumer 包 + handoff fixture + drift guard + wiring 方案） |
+| 当前 Studio 基线 | `9505e9f`（main；只读迁移清单；迁移 BLOCKED_EXTERNAL_INPUT） |
+| 闭环状态矩阵 | `docs/design/api2-closure-status-20261201.zh-CN.md`（§1 闭环边；§2.1–§2.3 发布验证证据） |
+| AC-013-03 冻结评审输入 | `docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md` |
 
 ## 2. `/2` 机器契约（AC-013-03）
 
@@ -367,19 +375,21 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 - **P2 待整改项（非阻断）**：(1) #66 的 CI 证据表已在本节 §1.2 补齐；(2) validationScope 语境已按合并树更新（见 §3 AC-013-02）；(3) #66 §5.10 Owner 门禁状态已由本轮更新为 PASS（本机真实资产）；(4) `contracts/2` 的 `scripts[]`/`evidenceGuarantees[]` 等 additive candidate 仍需独立冻结评审。
 - 未升级任何 AC 为 PASS：AC-013-03 仍候选、AC-013-04/06 仍 PARTIAL、AC-013-07 仍 BLOCKED、AC-013-05 仍 BLOCKED；发布授权与 Compiler 3.0.0 Tag/Release 仍未发生。
 
-## 5.12 跨仓 `/2` 消费闭环状态（第十轮，2026-12-01）
+## 5.12 跨仓 `/2` 消费闭环状态（第二十八轮更新，2026-12-01）
+
+> 本轮把第十轮的快照更新到当前真实状态；细节证据同时收敛在 `docs/design/api2-closure-status-20261201.zh-CN.md`（§1 闭环边、§2.1–§2.3 发布资产/dry-run/跨资产证据）。**更新状态不等于升级 AC，也不等于发布。**
 
 | 环节 | 状态 | 证据 | 未完成 / 边界 |
 |---|---|---|---|
-| Compiler 3.0.0 `/2` | 实现已合并 main `fe8d2f9`；#63/#65/#66/#67/#68/#69 均合并，独立复评留痕（0 P1） | 本文件 §1–§5.11；main 三 workflow CI success | 未创建 Tag、未发布 Release；AC 状态不升级 |
-| Publisher `/2` | **IMPLEMENTED CANDIDATE + 真实跨仓消费门禁**，`ca-client-tools@a9d4fde` | 生成包无 digest；pinned schema blob 一致；Publisher CI 检出 pinned Compiler `996b536` 构建 `skillc2` 真实执行 `/2` 链接门禁（linux+windows）；Compiler CI 检出 pinned Publisher 生成 native `/2` 包并执行 `TestRealPublisherInterfacePackage`（真实 manifest，非派生） | 未发布 Provider 2.0.0 Release；G0-06 MISSING |
-| Source Bundle（SR-031） | 发布工具 + 候选锁已合并（`ca-skills@8bae7fb`）；**interim Schema-only `/2` bridge 已合并**（`ca-skills@3bfaa38`） | 真实源快照 commit `dc83ccbf` + 四文件 blob/字节数核验；`--release` fail-closed；3GPP 原件未入库；bridge 把 bundle 派生成 Schema-only `/2` 包（单 schema export + 精确 OAS3 pointer + 逐字节 files，无 digest）；**本机真实 3GPP bundle 端到端**：bridge → Compiler `TestRealSR031SchemaOnlyPackage` check/build/verify PASS；**CI（synthetic 同目录-ref fixture）** 亦已真实执行 | 源锁未签认、锁格式仍提案、未发布 Bundle → AC-013-07 的 07a/07b/07g 仍 BLOCKED；bridge 是 interim 消费形状，不是冻结 dependency kind |
-| 跨生产者 `/2` 联合消费（Compiler） | 已实现并在 CI 真实执行：一个 Skill 同时消费 **Publisher 原生 `/2` 包**（Capability/Callable/Schema）与 **SR-031 interim Schema-only bridge**（外部 OpenAPI 3.0 requestSchema root），一次 Build/Verify 通过 | `tests/provider/TestCrossProducerAPIConsumptionLoop`；本机真实 Publisher 包 + 真实 3GPP bundle 证据 PASS；CI 用两个 pinned synthetic 包真实执行 | 仅证明两个生产者可被同一 Skill 消费（consumable），不是 Provider 2.0.0 / SR-031 产品验收；AC 不升级 |
-| Compiler → Runtime `/2` Artifact handoff | 已实现：跨生产者联合消费门禁在 `ARTIFACT_HANDOFF_DIR` 下输出确定性 artifact 树 + provenance，CI 以 `compiler-api2-artifact-handoff` 上传；Runtime 侧 `TestConsumeCompilerProducedArtifactHandoff` 消费该真实 Compiler 产物（decode/validate + Context 恢复 + 外部 OAS3 requestSchema 恢复） | Compiler CI：go test + upload（provenance 由 `COMPILER_COMMIT` 固定产出契约 commit，非 PR head）；Runtime CI（linux/windows）：consumer-gate success + **handoff-drift job**（检出 pinned Compiler/Publisher/ca-skills 重生成 handoff，与 Runtime fixture 做 `diff -r`，CI 日志 `RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT`；drift guard 位于 Runtime CI 是因 `ca-runtime` 私有，Compiler #77 已因此关闭） | 输入包为 pinned synthetic（TEST_FIXTURE_ONLY）；不是 Compiler Golden、不是 Runtime 产品验收、AC 不升级 |
-| Runtime `/2` 消费 | 最小 fail-closed 消费包 + gap 分析已合并 `ca-runtime@0a880e7` | 新包测试 ok / vet clean；gap 分析列出 5 项 P1（无 `/2` 消费面、digest 冲突、无 manifest 自校验、无 Interface Package 消费、无 Context recovery） | RuntimeHost/ArtifactResolver 未接线；`scripts[]`/`evidenceGuarantees[]` 未冻结；无真实 artifact / live E2E → AC-013-03 仍候选 |
-| Skill Studio `/2` | **BLOCKED_EXTERNAL_INPUT（按 Studio 自身治理）**：`ca-skill-studio-demo` 为独立仓，Issue [#308](https://github.com/odango-chan/ca-skill-studio-demo/issues/308) 已定义 "CA-SL 1.6.0-only + Compiler 3.0.0 API `/2`" 迁移目标，但明确要求 **等正式 G0 契约输入**、不得对未冻结 Compiler `/2` DTO/Manifest/Build API 启动产品集成；Studio main 仍为历史 v1alpha5/Compiler v2.0.2 实现 | Issue #308 的基线仍成立（Compiler `/2` 仍是 FREEZE_CANDIDATE、无 Release；Publisher 已原生输出 `/2` 但未发布） | 需先完成 `/2` 契约正式冻结/发布授权，Studio 才能启动迁移；当前不构成"可实施" |
+| Compiler 3.0.0 `/2` | 实现已合并 main `6d31737`；#63/#65/#66/#67/#68/#69/#72/#74/#75/#76/#78/#80/#81 均合并，独立复评留痕（0 P1） | 本文件 §1–§5.11；main 三 workflow CI success；真实资产全量 `go test ./...` PASS；guarded release pipeline（`.github/workflows/compiler-3.0.0-release.yml`）dry-run 真实 success（run 46641006536）且授权尝试被 fail-closed 拒绝（run 46641062434） | 未创建 Tag、未发布 Release；AC 状态不升级 |
+| Publisher `/2` | **IMPLEMENTED CANDIDATE**（main `99541d9`）；原生 `/2` 输出 + 双向真实跨仓 CI 门禁 + release 授权门禁 | 生成包无 digest；pinned schema blob `f3ae1fd…` 一致；Publisher CI 检出 pinned Compiler 构建 `skillc2` 真实执行 `/2` 链接门禁；Compiler CI 检出 pinned Publisher 生成 native `/2` 包并执行消费；**release dry-run 真实 success**（run 46648768409；artifact 12,066,679 B；含真实 `/2` 门禁 PASS），首次 dry-run 暴露的旧 `runtime/` 布局缺陷已修复（PR #54 `99541d9`，新增 fail-closed layout 断言）；未授权发布尝试被拒（run 46644210255） | 未发布 Provider 2.0.0 Release；G0-06 MISSING；发布需设置 `PROVIDER_RELEASE_APPROVED` |
+| Source Bundle（SR-031） | 发布工具 + 候选锁 + interim Schema-only `/2` bridge + 发布就绪资料 + **guarded release pipeline**（main `e9a5bf9`） | 真实源快照 commit `dc83ccbf` + 四文件 blob/字节数核验；`--release` fail-closed；3GPP 原件未入库；bridge 把 bundle 派生成 Schema-only `/2` 包；本机真实 3GPP bundle 端到端 PASS；CI synthetic 真实执行；guarded release dry-run success（run 46641804812）且授权尝试被 fail-closed 拒绝（run 46641870878，`CA_OPENAMSM_READ_TOKEN` 缺失） | 源锁未签认、锁格式仍提案、未发布 Bundle → AC-013-07 的 07a/07b/07g 仍 BLOCKED；发布需 Owner 签认 + `CA_OPENAMSM_READ_TOKEN` + `SR031_RELEASE_APPROVED` |
+| 跨生产者 `/2` 联合消费（Compiler） | 已实现并在 CI 真实执行：一个 Skill 同时消费 **Publisher 原生 `/2` 包**与 **SR-031 interim Schema-only bridge**（外部 OpenAPI 3.0 requestSchema root），一次 Build/Verify 通过；**发布形态 Compiler 二进制**亦已跨资产验证（§2.2） | `tests/provider/TestCrossProducerAPIConsumptionLoop`；本机真实 Publisher 包 + 真实 3GPP bundle PASS；CI 用两个 pinned synthetic 包真实执行；released-binary 跨资产 `check/inspect/build/verify` 全 success | 仅证明 consumable，不是 Provider 2.0.0 / SR-031 产品验收；AC 不升级 |
+| Compiler → Runtime `/2` Artifact handoff | 已实现且**发布二进制可逐字节复现** Runtime 所消费的 fixture（§2.3） | Compiler CI：go test + `compiler-api2-artifact-handoff` 上传（provenance 固定 `COMPILER_COMMIT`）；Runtime CI：consumer-gate（linux/windows）+ `handoff-drift`（`RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT`）；发布二进制重建 artifact 4/4 文件与 fixture Git blob SHA-256 一致 | 输入包为 pinned synthetic（TEST_FIXTURE_ONLY）；不是 Compiler Golden、不是 Runtime 产品验收、AC 不升级 |
+| Runtime `/2` 消费 | 最小 fail-closed 消费包 + gap 分析 + requestSchema 恢复 + handoff fixture + **接线方案**（main `ce919a4`） | `internal/deployment/compilerartifact` 测试 + CI consumer-gate/handoff-drift；接线方案（PLAN_ONLY）含 ArtifactResolver `/2` 分支、flag/fail-closed/回滚与测试矩阵 | RuntimeHost/ArtifactResolver 未接线；`scripts[]`/`evidenceGuarantees[]` 未冻结；AC-013-03 仍候选 |
+| Skill Studio `/2` | **BLOCKED_EXTERNAL_INPUT**（按 Studio 自身治理）；只读迁移清单已入仓（Studio main `9505e9f`） | Issue #308 要求正式 G0 契约输入后再迁移；只读清单 M1–M13/S1–S6 与 `docs-governance` 14/14 pass；Studio main 仍未迁移 | 需先完成 `/2` 契约正式冻结/发布授权；当前不构成"可实施" |
 
-**结论**：`/2` 的"生产端（Compiler/Publisher）→ 源资产（SR-031，未发布）→ 消费端（Runtime，未接线）→ Studio（未开始）"尚未形成完整闭环；本文件不把上述任一环节写成 PASS。
+**结论**：`/2` 的"生产端（Compiler/Publisher）→ 源资产（SR-031，未发布）→ 消费端（Runtime，未接线）→ Studio（未迁移）"在**证据层面**已高度收敛（三条受保护发布路径 fail-closed 且 dry-run 可执行、发布资产独立复核、发布二进制跨资产/逐字节复现），但**仍未形成完整产品闭环**；本文件不把上述任一环节写成 PASS，也不宣称发布完成。
 
 ## 6. 明确不声称
 
@@ -447,3 +457,12 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | 第十五轮（Compiler→Runtime handoff） | DeepSeek Harness（lead） | §5.12、修订记录 | 跨生产者 `/2` 门禁增加 `ARTIFACT_HANDOFF_DIR` 确定性 artifact+provenance 输出并由 CI 上传；Runtime 侧新增消费该真实 Compiler `/2` 产物的 fixture 门禁（Context + requestSchema 恢复） | 把 Compiler→Runtime 的 `/2` handoff 变成可执行、可复现证据；仍不升级 AC-013-03，输入为 synthetic fixture | Compiler #76；ca-runtime #181；Issue #62 |
 | 2026-12-01 | 第十七轮（handoff provenance 固定 + drift guard 位置更正） | DeepSeek Harness（lead） | §5.12、修订记录 | handoff provenance 增加 `COMPILER_COMMIT` 固定产出契约 commit（CI 固定值而非 PR head），使 Runtime drift guard 字节比较确定；§5.12 更正为 drift guard 位于 Runtime CI（`ca-runtime` 私有，Compiler #77 因此关闭），并记录 CI 日志证据 | 关闭上一轮自评 P2（provenance 无 commit；drift guard 位置不可行），保持 handoff 可复现 | Compiler #78；ca-runtime #182/#183；Issue #62 |
 | 2026-12-01 | 第十九轮（AC-013-03 冻结输入） | DeepSeek Harness（lead） | §1-§3 引用、修订记录 | 新增 AC-013-03 字段冻结评审输入包（A 组建议冻结：contextBindings/requestSchema；B 组保留 additive：scripts/evidenceGuarantees），含字段形状、双侧实现证据、待裁决问题与冻结完成判定 | 把分散在 PR/Issue 的冻结材料固定成可复核输入，便于总控/独立复评裁决；不构成冻结或批准 | Issue #62；Next SR-013 §2/§5.5；contracts/2 |
+| 2026-12-01 | 第二十轮（发布授权材料） | DeepSeek Harness（lead） | §5.12、修订记录 | Compiler 3.0.0 / Provider 2.0.0 / SR-031 发布就绪资料入仓；新鲜检出发现并修复 ca-skills pinned /2 schema 的 CRLF/blob 跨平台缺陷（PR #96 `ccf60aa`） | 把发布前置条件与证据固定成可复核文档；修复会制造本地虚假失败的跨平台问题 | Compiler #80；ca-client-tools #51；ca-skills #95/#96；Issue #62 |
+| 2026-12-01 | 第二十一轮（冻结后实施输入） | DeepSeek Harness（lead） | §5.12、修订记录 | Studio 1.6.0//2 只读迁移清单（#310 `9505e9f`）+ Runtime /2 接线方案（ca-runtime #184 `ce919a4`）入仓；Next Issue #95 留协调评论 | 固定冻结后可立即执行的实施输入，同时不越权启动迁移 | Studio #310；ca-runtime #184；ca-agent-next#95；Issue #62 |
+| 2026-12-01 | 第二十二轮（guarded release 流水线） | DeepSeek Harness（lead） | §5.12、修订记录 | Compiler 3.0.0 受保护发布流水线入仓（#81 `732c1bd`）：FROZEN 前拒绝发布、dry_run 默认、四平台确定性构建/WASM/contracts/资产级 SHA256SUMS | 把发布从文档步骤变成 fail-closed 可执行路径 | Compiler #81；Issue #62 |
+| 2026-12-01 | 第二十三轮（fail-closed 真实验证） | DeepSeek Harness（lead） | §5.12、修订记录 | Compiler dry-run 真实 success（run 46641006536；artifact 41,359,927 B）+ 授权尝试被拒（46641062434）；SR-031 guarded release 入仓（ca-skills #97 `6552a79`）+ dry-run success（46641804812）/拒绝（46641870878）；运营配置项与证据写入 readiness（#98 `e9a5bf9`） | 在真实 GitHub Actions 上证明授权前无法发布 | Compiler #81；ca-skills #97/#98；Issue #62 |
+| 2026-12-01 | 第二十四轮（Provider 授权门禁） | DeepSeek Harness（lead） | §5.12、修订记录 | Provider release 授权门禁入仓（ca-client-tools #52 `c3c9667`）：tag push 需 `PROVIDER_RELEASE_APPROVED`；未授权尝试被拒（run 46644210255） | 使三个可发布生产者的发布路径全部 fail-closed 且经真实 CI 验证 | ca-client-tools #52；Issue #62 |
+| 2026-12-01 | 第二十五轮（dry-run 缺陷修复 + 闭环矩阵） | DeepSeek Harness（lead） | §5.12、修订记录 | Provider release dry-run 首次失败暴露旧 `runtime/` 布局假设，修复（#54 `99541d9`：移除过期 copy/diff + fail-closed layout 断言 + 文档）；重新 dry-run success（46648768409）；闭环矩阵入仓（#82 `5d72cfc`） | 避免真实 v2.0.0 发布在打包阶段失败；把完成标准逐条映射到证据 | ca-client-tools #54；Compiler #82；Issue #62 |
+| 2026-12-01 | 第二十六轮（资产独立复核） | DeepSeek Harness（lead） | §5.12、修订记录 | 两条 dry-run artifact 独立脚本复核（SHA256SUMS 覆盖/哈希、0 digest、精确 layout、跨归档 interface 字节一致、runtime-bindings v2 $ref 可解析）→ RESULT: PASS；写入闭环矩阵 §2.1（#83 `8ca5e62`） | 不信任 workflow 输出的发布资产证据 | Compiler #83；Issue #62 |
+| 2026-12-01 | 第二十七轮（发布二进制跨资产 E2E） | DeepSeek Harness（lead） | §5.12、修订记录 | dry-run 发布 `skillc2` 消费 dry-run 发布 Provider `/2` 包 + SR-031 bridge：check/inspect/build/verify 全 success；产物 compiler-artifact/2 含 openapi-3.0 descriptor、无 digest；写入闭环矩阵 §2.2（#84 `41b0b0f`） | 在 CI 之外用发布形态产物验证跨资产消费 | Compiler #84；Issue #62 |
+| 2026-12-01 | 第二十八轮（逐字节复现 Runtime handoff） | DeepSeek Harness（lead） | §5.12、修订记录 | 发布二进制用 fixture pinned 快照字节重建 handoff，4/4 文件与 Runtime fixture Git blob SHA-256 一致；写入闭环矩阵 §2.3（#85 `6d31737`） | 闭合发布二进制 → Runtime fixture 链路；仍不构成产品验收 | Compiler #85；ca-runtime main `ce919a4`；Issue #62 |
