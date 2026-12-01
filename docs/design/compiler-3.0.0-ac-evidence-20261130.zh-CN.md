@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_FOURTH_INCREMENTAL_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 状态：**READY_FOR_FIFTH_INCREMENTAL_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -21,6 +21,8 @@
 | 第三轮独立复评快照 Head | `daca7086936610fbd692c7042c0e4f03d0acb199`（NEEDS_REVISION，P1=5/P2=4） |
 | 第四轮整改代码 Head | `2cded34794a44fe43b39609aa5d74b6c08e3b7c5` |
 | 第四轮测试补充 Head（仅测试） | `7e2cb89`（新增 operation route 绕过 observation 的阶段级负例） |
+| 第四轮独立复评快照 Head | `6640fb2370dcb57a5613dda9dc0534c0274404a7`（NEEDS_REVISION，P1=3/P2=1） |
+| 第五轮整改代码 Head | `302d914853b24f7ac46e3de02bf7e749558a9b34` |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft；最终 Head 由 PR 字段固定） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
@@ -35,6 +37,9 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
+| Compiler 3.0.0 official input gates（第五轮整改代码 Head） | [46550861725](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46550861725) | `302d914` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
+| CA Skill Compiler integration acceptance（第五轮整改代码 Head） | [46550861886](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46550861886) | `302d914` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
+| Documentation integrity（第五轮整改代码 Head） | [46550861735](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46550861735) | `302d914` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates（第四轮整改代码 Head） | [46408508322](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46408508322) | `2cded34` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN**（`OWNER_RELEASE_TOKEN` 未配置） |
 | CA Skill Compiler integration acceptance（第四轮整改代码 Head） | [46408508440](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46408508440) | `2cded34` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
 | Documentation integrity（第四轮整改代码 Head） | [46408508225](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46408508225) | `2cded34` | success | Markdown 链接与公共文档索引 |
@@ -74,8 +79,8 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC | 状态 | 证据 | 未满足项 |
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
-| AC-013-02 | **PARTIAL（第四轮整改完成，待独立复评确认；不再宣称 PASS）** | `internal/sl16`：Contract/Procedure/Predicates 解析；event-only 与 input-typed `when`；G.4 校验与闭包；nullable 三态 lowering；**SourcePath 逐层 presence + OAS3 nullable；阶段级 Producer 可用性；来源 snapshot index 解析最终 `$ref`；Predicate 本地 Schema 走 G.4 Validator/closure；Predicate Evidence shape/requires/参数引用校验**；参数绑定与 Predicate 签名；24 项 Golden 已在 CI 实际执行 | 第三轮复评的 P1-09～P1-13 已实现但尚未经独立复评确认；Script Registry 输入 Schema 绑定（`script-registry-binding`）与 Evidence guarantee 归属（`predicate-evidence-guarantee-link`）仍未实现并在 `validationScope.notValidated` 声明；外部 OAS3 子例归 AC-013-07 |
-| AC-013-03 | **冻结候选（第四轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 Runtime 侧 dialect / schemaPath / pointer 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
+| AC-013-02 | **PARTIAL（第五轮整改完成，待独立复评确认；不自称 PASS）** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence **与 nonNull**（required-but-nullable ancestor 拒绝）；阶段级 Producer 可用性；来源 snapshot index；**`inputs.<name>` 键名修正**；Predicate 本地 Schema G.4 门禁；Predicate Evidence shape/参数校验；参数绑定与签名；24 项 Golden 已在 CI 实际执行 | 第四轮复评 R4-P1-01～03 已实现但尚未经独立复评确认；Script Registry 输入 Schema 绑定、Evidence guarantee 归属仍未实现并在 `validationScope.notValidated` 声明 |
+| AC-013-03 | **冻结候选（第五轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
 | AC-013-06 | **PARTIAL（实现已覆盖 Host Context）/ BLOCKED（3GPP Common + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；3GPP Common external requestSchema `$ref` 明确拆到 Issue #64 | SR-030 正式 Host Context Package 未发布；3GPP Common 未实现；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责 |
@@ -94,6 +99,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 - Build warning：成功 BuildResult 保留 `UNUSED_DEPENDENCY` 等 warning；失败 BuildResult 无 outputFiles 且无 dependencyClosure；`assembleSkill` 失败路径保留此前已累计的 warning（P2-09）。
 - 第三轮参数语义（代码 Head `097fdde`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`GOWORK=off go vet ./internal/... ./cmd/...` 退出 0；`gofmt -l` 无未格式化文件。新增 `internal/sl16/arguments.go`、`arguments_test.go`、`context_artifact_test.go`；目标用例 `TestProcedureArgumentsBindToCallableInputSchema`、`TestProcedureArgumentRejections`（7 子例）、`TestProcedureSourcePathTypeAndAvailability`、`TestProcedureProducerOutputSourcePath`、`TestPredicateCallBindsToDefinition`（3 子例）、`TestPredicateParameterUsesDeclaredSchema`、`TestBuildFailsClosedOnProcedureArgumentMismatch`、`TestArtifactContextBindingSelfValidation`、`TestOpenAPI3CrossFileFragmentContext`、`TestOpenAPI3CrossFileFragmentMustResolveInsideSnapshot`、`TestContextRefCannotUseUndeclaredSnapshotFile` 与 `TestBuildAssemblyFailureKeepsEarlierWarnings` 全部 PASS。CI run 46401347814 已执行同一全量测试。
 - 第四轮语义（代码 Head `2cded34`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS（新增 `tests/runtime`）；`GOWORK=off go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无未格式化文件。新增用例：`TestSourcePathPresenceIsRequired`（4 子例）、`TestSourcePathHonoursOAS3Nullable`、`TestExplicitNullOnlyForNullableTarget`、`TestSourcePathUsesSourceSchemaIndex`、`TestProducerOutputUsesSourceSchemaIndex`、`TestProducerSkippedByPreconditionRouteIsUnavailable`、`TestProducerSkippedByOperationFailureIsUnavailable`、`TestProducerSkippedByOperationRouteIsUnavailable`、`TestProducerOnEveryNormalPathIsAvailable`、`TestSameNodeLaterStageCanUseEarlierProducer`、`TestPredicateLocalSchemaRequiresG4Validation`（4 子例）、`TestPredicateEvidenceShape`（5 子例）、`TestJSONPointerIsStrictRFC6901`、`TestContextExportPointerRejectsNonCanonicalForms`、`TestCrossFileRefFragmentMustBeJSONPointer`、`TestRuntimeRecoversContextFromPinnedExport`、`TestRuntimeRejectsArtifactThatDisagreesWithPinnedExport`（3 子例 + missing snapshot）。
+- 第五轮语义（代码 Head `302d914`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无输出。新增用例：`TestSourcePathRejectsNullableAncestor`（G.4 / OAS3 两子例）、`TestInputsDerivedPathRejectsNullableAncestor`、`TestInputsDerivedPathResolves`、`TestRuntimeRejectsVersionOrPublisherDrift`、`TestRuntimeRecoversSameContextNamePerSkill`、`TestRuntimeRejectsDuplicateContextInsideSkill`。CI run 46550861725 / 46550861886 / 46550861735 已执行同一全量测试。
 - 真实 Owner：`tests/owner` 本地 PASS（真实解包目录）；CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
 
 ## 5. 发布门槛清单（当前）
@@ -199,6 +205,17 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 | P2-12 ContextBinding 缺 Runtime pinned-export 校验 | 新增 `RecoverContextBindings()`：以 Artifact 字节 + pinned snapshot 重新校验 dependency identity、Schema ID、dialect、schemaPath、pointer 并解析 root；`tests/runtime` 作为独立 consumer 测试 | `TestRuntimeRecoversContextFromPinnedExport`、`TestRuntimeRejectsArtifactThatDisagreesWithPinnedExport`（schemaPath / pointer / dialect / missing snapshot） |
 | P2-13 SR-030 Publisher Schema 关键字验收 | Next SR-030 新增 AC-030-06 与验收矩阵（open object、forbidden keyword、ref siblings、unresolved/escape ref），当前 NOT_RUN；`dependency-schema-keyword-validation` 保持 notValidated | Next SR-030 v0.1.15；Compiler 侧无正式 Publisher 证据 |
 
+## 5.6 第四轮独立复评整改映射（NEEDS_REVISION，代码 Head `302d914`）
+
+第四轮复评（Head `6640fb2`）结论 P0=0 / P1=3 / P2=1：P1-10～P1-13、P2-10/11/13 关闭，新增 nullable ancestor 与 Runtime recovery 三项 P1。
+
+| 复评项 | 整改 | 测试证据 |
+|---|---|---|
+| R4-P1-01 `required` 不等于非 null：SourcePath 可穿过 required-but-nullable ancestor | `walkSchemaPath()` 在下降前检查当前节点的 nullability；required-but-nullable（G.4 `[object,"null"]` / OAS3 `nullable:true`）即 `SOURCE_NOT_AVAILABLE`；`resolvedPath.nonNull` 用于最终 nullability 判定。另修复 `Procedure.inputs` 解析：此前把 Context 名当作 input 键，导致 `inputs.<name>` 无法解析；现按作者键名绑定 | `TestSourcePathRejectsNullableAncestor`（G.4 / OAS3 两子例）、`TestInputsDerivedPathRejectsNullableAncestor`、`TestInputsDerivedPathResolves` |
+| R4-P1-02 Runtime pinned recovery 未对比 version / publisher | `RecoverContextBindings()` 在解析 export 前比较 alias + stablePackageId + version + publisher 完整 tuple；version 不一致 `DEPENDENCY_ID_MISMATCH`，publisher 不一致 `DEPENDENCY_PUBLISHER_MISMATCH` | `TestRuntimeRejectsVersionOrPublisherDrift` |
+| R4-P1-03 多 Skill 的 Context name 被全局合并 | 恢复结果改为 `map[skillName]map[contextName]RecoveredContext`；同一 Skill 内重名仍拒绝，跨 Skill 同名合法 | `TestRuntimeRecoversSameContextNamePerSkill`、`TestRuntimeRejectsDuplicateContextInsideSkill` |
+| R4-P2-01 Next SR-013 文档头仍写 AC-013-02 PASS | Next SR-013 v0.2.52 文档头、产品实施摘要、AC 表与 SR 总索引统一为 PARTIAL（待第五轮确认）；EC02 v0.2.27 同步 nullable ancestor 与按 Skill 作用域恢复 | Next PR #176；`docs/SR/SR-013` |
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_THIRD_INCREMENTAL_INDEPENDENT_REVIEW**。
@@ -211,15 +228,11 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 - 不在独立复评确认前把 AC-013-02 记为 PASS；第三轮复评后已下调为 PARTIAL。
 - 不声称 Artifact /2 已冻结或 `contextBindings[]` 已定稿。
 
-## 7. 复评请求（ChatGPT / GPT-6）
+## 7. 复评请求（GPT-6.2 / GPT-6）
 
-1. P1-09：SourcePath 逐层 required-presence 与“可能 Missing 一律拒绝（不隐式转 null）”的解释是否符合 CA-SL 1.6.0；OAS3 `nullable:true` 与 G.4 `[T,"null"]` 的双 dialect 识别是否充分。
-2. P1-10：以阶段为顶点的 CFG + must 数据流（正常完成才传播 Producer）是否足以证明“每条到达 consumer 的路径上 Producer 已完成”；当前对缺失 routes 的阶段按正常自动推进处理，是否与 §6.3 一致。
-3. P1-11：`resolvedPath` 携带来源 index、最终节点用来源 index dereference 的方案是否彻底消除跨依赖同名 decoy。
-4. P1-12：Predicate 本地 `schemas/*.schema.yaml` 统一走 `ValidateLocalRequestSchema` 并限制闭包文件集，是否满足 PackageSchemaPath 的 G.4 门禁。
-5. P1-13：Evidence 仅校验 shape / requires / 参数引用；guarantee Owner 链接仍在 `notValidated`，是否接受为独立后续门禁。
-6. P2-10：显式 null 仅对 nullable 目标放行，是否与正式作者 Schema 的 Expression 允许 null 一致。
-7. P2-11：单一严格 RFC 6901 parser（规范数组索引、严格 ~ escape、前导 `/`）是否覆盖 Context export Pointer 与所有 `$ref` fragment；`TestOpenAPI3CrossFileFragmentContext` 已提供 `common.yaml#/components/schemas/X` 正例。
-8. P2-12：`RecoverContextBindings()` + `tests/runtime` 是否可视为 Runtime consumer 的 pinned-export 复核证据；真实 ca-runtime 集成仍待 Runtime 仓。
-9. P2-13：SR-030 新增 Publisher Schema 关键字 AC（AC-030-06，NOT_RUN）是否满足责任落点。
-10. 24 项 Golden 的 12/5/7 归属与 Owner `NOT_RUN` 边界是否继续可接受。
+1. R4-P1-01：`walkSchemaPath` 在下降前检查节点 nullability、`resolvedPath.nonNull` 参与最终判定，是否完整覆盖 G.4 `[object,"null"]` 与 OAS3 `nullable:true` 的 required ancestor；`inputs.<name>` 键名修正是否与 CA-SL 1.6.0 Procedure.inputs 一致。
+2. R4-P1-02：Runtime recovery 在解析 export 前比较 alias + stablePackageId + version + publisher 完整 tuple，是否足以阻止同 stablePackageId 的版本/发布者漂移。
+3. R4-P1-03：恢复 API 以 `skillName → contextName` 分区，是否满足多 Skill 同名 Context 的合法组合；同一 Skill 内重名仍拒绝。
+4. R4-P2-01：Next SR-013 v0.2.52 文档头、AC 表、产品实施摘要与 SR 总索引是否已统一为 AC-013-02 PARTIAL。
+5. P1-10～P1-13、P2-10/11/13 是否确认保持关闭；`tests/runtime` 是否可作为 Runtime consumer pinned-export 复核证据，ca-runtime 集成仍为冻结前置。
+6. 24 项 Golden 的 12/5/7 归属与 Owner `NOT_RUN` 边界是否继续可接受。
