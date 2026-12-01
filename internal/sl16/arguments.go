@@ -45,6 +45,7 @@ type resolvedPath struct {
 	path    string
 	index   *snapshotSchemaIndex
 	present bool
+	nonNull bool
 }
 
 type argumentContext struct {
@@ -307,11 +308,11 @@ func (c *argumentContext) validateValue(consumer stageKey, value *yaml.Node, tar
 		if !ok {
 			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "target argument Schema cannot be typed")}
 		}
-		sourceType, sourceNullable, ok := c.sourceType(source)
+		sourceType, _, ok := c.sourceType(source)
 		if !ok {
 			return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, value, "SourcePath Schema cannot be typed: "+value.Value)}
 		}
-		if sourceNullable && !targetNullable {
+		if !source.nonNull && !targetNullable {
 			return []Diagnostic{argumentDiagnostic("INPUT_NULLABILITY_MISMATCH", c.procedure.Path, value, "nullable SourcePath is not assignable to a non-nullable argument: "+value.Value)}
 		}
 		if !assignableType(sourceType, targetType) {
@@ -374,9 +375,9 @@ func (c *argumentContext) resolveSourcePath(path string, consumer stageKey) (res
 		if problem != "" {
 			return resolvedPath{}, "SOURCE_PATH_INVALID", problem
 		}
-		selected, walkProblem := walkSchemaPath(index, root, rootPath, strings.Split(rest, "."))
+		selected, code, walkProblem := walkSchemaPath(index, root, rootPath, strings.Split(rest, "."))
 		if walkProblem != "" {
-			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
+			return resolvedPath{}, code, walkProblem
 		}
 		return selected, "", ""
 	}
@@ -403,9 +404,9 @@ func (c *argumentContext) resolveSourcePath(path string, consumer stageKey) (res
 		if extra != "" {
 			segments = append(segments, strings.Split(extra, ".")...)
 		}
-		selected, walkProblem := walkSchemaPath(index, root, rootPath, segments)
+		selected, code, walkProblem := walkSchemaPath(index, root, rootPath, segments)
 		if walkProblem != "" {
-			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
+			return resolvedPath{}, code, walkProblem
 		}
 		return selected, "", ""
 	}
@@ -437,9 +438,9 @@ func (c *argumentContext) resolveSourcePath(path string, consumer stageKey) (res
 		if problem != "" {
 			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", "Producer Output Schema is not resolvable: " + problem
 		}
-		selected, walkProblem := walkSchemaPath(index, root, rootPath, segments[3:])
+		selected, code, walkProblem := walkSchemaPath(index, root, rootPath, segments[3:])
 		if walkProblem != "" {
-			return resolvedPath{}, "SOURCE_PATH_INVALID", walkProblem
+			return resolvedPath{}, code, walkProblem
 		}
 		return selected, "", ""
 	}
@@ -487,34 +488,47 @@ func (c *argumentContext) snapshotIndex(candidate resolvedSnapshot) *snapshotSch
 	return index
 }
 
-// walkSchemaPath walks one dotted field chain and reports whether the selected
-// node is guaranteed present. The root node is present by construction; every
-// further field is present only when its parent is present and the field is in
-// the parent's required set.
-func walkSchemaPath(index *snapshotSchemaIndex, root *yaml.Node, rootPath string, segments []string) (resolvedPath, string) {
+// walkSchemaPath walks one dotted field chain. It reports:
+//   - present: every field on the path is in its parent's required set;
+//   - nonNull: the selected node is non-nullable.
+//
+// `required` alone does not prove a value can be dereferenced: a required but
+// nullable object (`[object, "null"]` or OAS3 `nullable: true`) may be null at
+// runtime. Traversing through such an ancestor without a guard would read a
+// missing value, so the walk fails closed before descending.
+func walkSchemaPath(index *snapshotSchemaIndex, root *yaml.Node, rootPath string, segments []string) (resolvedPath, string, string) {
 	node, path := root, rootPath
 	present := true
 	for _, segment := range segments {
 		if segment == "" || !celIdentifier.MatchString(segment) {
-			return resolvedPath{}, "SourcePath segment is not a CEL field identifier: " + segment
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath segment is not a CEL field identifier: " + segment
 		}
 		resolvedNode, resolvedNodePath, problem := derefSchemaNode(index, node, path, path)
 		if problem != "" {
-			return resolvedPath{}, problem
+			return resolvedPath{}, "SOURCE_PATH_INVALID", problem
+		}
+		if _, nullable, ok := schemaNodeType(resolvedNode); !ok {
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath Schema node has no determinable type before: " + segment
+		} else if nullable {
+			return resolvedPath{}, "SOURCE_NOT_AVAILABLE", "SourcePath traverses a possibly-null intermediate Schema node before: " + segment
 		}
 		properties := child(resolvedNode, "properties")
 		next := child(properties, segment)
 		if next == nil {
-			return resolvedPath{}, "SourcePath does not exist in the source Schema: " + segment
+			return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath does not exist in the source Schema: " + segment
 		}
 		present = present && containsName(requiredNames(resolvedNode), segment)
 		node, path = next, resolvedNodePath
 	}
 	selected, selectedPath, problem := derefSchemaNode(index, node, path, path)
 	if problem != "" {
-		return resolvedPath{}, problem
+		return resolvedPath{}, "SOURCE_PATH_INVALID", problem
 	}
-	return resolvedPath{node: selected, path: selectedPath, index: index, present: present}, ""
+	_, nullable, ok := schemaNodeType(selected)
+	if !ok {
+		return resolvedPath{}, "SOURCE_PATH_INVALID", "SourcePath Schema node has no determinable type"
+	}
+	return resolvedPath{node: selected, path: selectedPath, index: index, present: present, nonNull: !nullable}, "", ""
 }
 
 func containsName(names []string, target string) bool {

@@ -167,24 +167,29 @@ func ParseProcedure(path string, data []byte) (*Procedure, []Diagnostic) {
 
 func parseInputs(path string, node *yaml.Node, diagnostics *[]Diagnostic) []Input {
 	inputs := []Input{}
+	seen := map[string]bool{}
 	for _, entry := range mappingEntries(node) {
 		key, value := entry[0], entry[1]
-		name, ok := scalarString(key)
-		if !ok {
-			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, key, "Input name must be a non-empty string"))
+		inputName, ok := scalarString(key)
+		if !ok || !celIdentifier.MatchString(inputName) {
+			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, key, "Input name must be a CEL identifier"))
 			continue
 		}
+		if seen[inputName] {
+			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, key, "duplicate Procedure input name: "+inputName))
+			continue
+		}
+		seen[inputName] = true
 		source, ok := scalarString(value)
 		if !ok {
 			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, value, "Input source must be a context.* SourcePath"))
 			continue
 		}
-		name, _, validContext := splitContextSource(source)
-		if !validContext || !celIdentifier.MatchString(name) {
-			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, value, "Input source must be a context.<name>[.<path>] SourcePath"))
+		if _, _, validContext := splitContextSource(source); !validContext {
+			*diagnostics = append(*diagnostics, diag("PROCEDURE_SHAPE_INVALID", path, value, "Input source must be a context.<name>.<field> SourcePath"))
 			continue
 		}
-		inputs = append(inputs, Input{Name: name, Source: source, Ref: Ref{Node: value, Path: path, Line: value.Line, Column: value.Column}})
+		inputs = append(inputs, Input{Name: inputName, Source: source, Ref: Ref{Node: value, Path: path, Line: value.Line, Column: value.Column}})
 	}
 	return inputs
 }

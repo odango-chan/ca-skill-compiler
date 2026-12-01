@@ -105,6 +105,76 @@ func TestSourcePathPresenceIsRequired(t *testing.T) {
 	}
 }
 
+func TestSourcePathRejectsNullableAncestor(t *testing.T) {
+	cases := []struct {
+		name    string
+		dialect string
+		schema  string
+	}{
+		{
+			name:    "G.4 required but nullable object",
+			dialect: "g4",
+			schema:  `{"$id":"urn:example:ctx:subject","type":"object","additionalProperties":false,"properties":{"ue":{"type":["object","null"],"additionalProperties":false,"properties":{"supi":{"type":"string"}},"required":["supi"]}},"required":["ue"]}`,
+		},
+		{
+			name:    "OAS3 required but nullable object",
+			dialect: "openapi-3.0",
+			schema:  `{"$id":"urn:example:ctx:subject","type":"object","properties":{"ue":{"type":"object","nullable":true,"properties":{"supi":{"type":"string"}},"required":["supi"]}},"required":["ue"]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diagnostics := runArgumentSkill(t, presenceContract, operationWithArguments("supi: context.subject.ue.supi"),
+				argumentSnapshotDefault(t), presenceContextSnapshot(t, tc.dialect, map[string]string{"subject.schema.json": tc.schema}))
+			if !codes(diagnostics)["SOURCE_NOT_AVAILABLE"] {
+				t.Fatalf("nullable ancestor was dereferenced without a guard: %+v", diagnostics)
+			}
+		})
+	}
+}
+
+func TestInputsDerivedPathRejectsNullableAncestor(t *testing.T) {
+	procedure := `start: n1
+inputs:
+  ue: context.subject.ue
+nodes:
+  n1:
+    operation:
+      capability: mas.x
+      arguments:
+        supi: inputs.ue.supi
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	schema := `{"$id":"urn:example:ctx:subject","type":"object","additionalProperties":false,"properties":{"ue":{"type":["object","null"],"additionalProperties":false,"properties":{"supi":{"type":"string"}},"required":["supi"]}},"required":["ue"]}`
+	diagnostics := runArgumentSkill(t, presenceContract, procedure,
+		argumentSnapshotDefault(t), presenceContextSnapshot(t, "g4", map[string]string{"subject.schema.json": schema}))
+	if !codes(diagnostics)["SOURCE_NOT_AVAILABLE"] {
+		t.Fatalf("inputs.<name> derived path dereferenced a nullable ancestor: %+v", diagnostics)
+	}
+}
+
+func TestInputsDerivedPathResolves(t *testing.T) {
+	procedure := `start: n1
+inputs:
+  ue: context.subject.ue
+nodes:
+  n1:
+    operation:
+      capability: mas.x
+      arguments:
+        supi: inputs.ue.supi
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	schema := `{"$id":"urn:example:ctx:subject","type":"object","additionalProperties":false,"properties":{"ue":{"type":"object","additionalProperties":false,"properties":{"supi":{"type":"string"}},"required":["supi"]}},"required":["ue"]}`
+	diagnostics := runArgumentSkill(t, presenceContract, procedure,
+		argumentSnapshotDefault(t), presenceContextSnapshot(t, "g4", map[string]string{"subject.schema.json": schema}))
+	if len(diagnostics) != 0 {
+		t.Fatalf("inputs.<name> derived path rejected: %+v", diagnostics)
+	}
+}
+
 func TestSourcePathHonoursOAS3Nullable(t *testing.T) {
 	schema := `{
   "$id": "urn:example:ctx:subject",

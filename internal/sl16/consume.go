@@ -8,6 +8,9 @@ package sl16
 // export instead of trusting the Compiler manifest. This function is that
 // consumer-side check and is exercised from tests/runtime with only artifact
 // bytes plus pinned snapshots.
+//
+// Context names are scoped to one Skill (`skills[].contextBindings[]`); two
+// Skills may legitimately use the same name for different dependencies.
 
 import (
 	"github.com/odango-chan/ca-skill-compiler/internal/api2"
@@ -20,6 +23,8 @@ type RecoveredContext struct {
 	Name            string
 	DependencyID    string
 	StablePackageID string
+	Version         string
+	Publisher       api2.Publisher
 	SchemaID        string
 	Dialect         string
 	SchemaPath      string
@@ -29,8 +34,9 @@ type RecoveredContext struct {
 
 // RecoverContextBindings validates every skills[].contextBindings[] entry of an
 // Artifact manifest against the pinned Interface Package snapshots and returns
-// the exact exported Schema root for each Context name.
-func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot) (map[string]RecoveredContext, []api2.Diagnostic) {
+// the exact exported Schema root for each Skill's Context names:
+// map[skillName]map[contextName]RecoveredContext.
+func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot) (map[string]map[string]RecoveredContext, []api2.Diagnostic) {
 	diagnostics := []api2.Diagnostic{}
 	byAlias := map[string]Snapshot{}
 	for _, snapshot := range snapshots {
@@ -40,11 +46,18 @@ func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot
 	for _, dependency := range manifest.DependencyClosure {
 		closure[dependency.DependencyID] = dependency
 	}
-	recovered := map[string]RecoveredContext{}
+	recovered := map[string]map[string]RecoveredContext{}
 	for _, skill := range manifest.Skills {
+		if recovered[skill.Name] == nil {
+			recovered[skill.Name] = map[string]RecoveredContext{}
+		}
+		contexts := recovered[skill.Name]
 		for _, binding := range skill.ContextBindings {
-			if previous, ok := recovered[binding.Name]; ok && previous.DependencyID != binding.DependencyID {
-				diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name, "Context name is bound more than once in the Artifact"))
+			if existing, ok := contexts[binding.Name]; ok {
+				if existing.DependencyID != binding.DependencyID || existing.SchemaID != binding.SchemaID {
+					diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name,
+						"Skill "+skill.Name+" binds Context name to different Schemas"))
+				}
 				continue
 			}
 			dependency, ok := closure[binding.DependencyID]
@@ -61,8 +74,18 @@ func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot
 				diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_SNAPSHOT_MISSING", binding.Name, "pinned Interface Package snapshot is missing: "+binding.DependencyID))
 				continue
 			}
+			// The pinned snapshot must satisfy the full identity tuple the
+			// Artifact promises: alias + stablePackageId + version + publisher.
 			if snapshot.StablePackageID != binding.StablePackageID {
 				diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_ID_MISMATCH", binding.Name, "pinned snapshot identity disagrees with the Artifact"))
+				continue
+			}
+			if snapshot.Version != dependency.Version {
+				diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_ID_MISMATCH", binding.Name, "pinned snapshot version disagrees with dependencyClosure"))
+				continue
+			}
+			if snapshot.Publisher != dependency.Publisher {
+				diagnostics = append(diagnostics, consumerDiagnostic("DEPENDENCY_PUBLISHER_MISMATCH", binding.Name, "pinned snapshot publisher disagrees with dependencyClosure"))
 				continue
 			}
 			resolved, snapshotDiagnostics := decodeSnapshot(snapshot)
@@ -93,12 +116,9 @@ func RecoverContextBindings(manifest api2.ArtifactManifest, snapshots []Snapshot
 				diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name, problem))
 				continue
 			}
-			if existing, ok := recovered[binding.Name]; ok && existing.SchemaID != binding.SchemaID {
-				diagnostics = append(diagnostics, consumerDiagnostic("CONTEXT_SCHEMA_MISMATCH", binding.Name, "Context name is bound to different Schemas"))
-				continue
-			}
-			recovered[binding.Name] = RecoveredContext{
+			contexts[binding.Name] = RecoveredContext{
 				Name: binding.Name, DependencyID: binding.DependencyID, StablePackageID: binding.StablePackageID,
+				Version: snapshot.Version, Publisher: snapshot.Publisher,
 				SchemaID: binding.SchemaID, Dialect: binding.Dialect,
 				SchemaPath: binding.SchemaPath, Pointer: binding.Pointer, Root: root,
 			}
