@@ -24,6 +24,9 @@ var (
 	generatorVerPat = regexp.MustCompile(`^3\.0\.[0-9]+$`)
 	skillNamePat    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 	schemaRefPat    = regexp.MustCompile(`^schemas/.+\.schema\.yaml$`)
+	scriptIDPat     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+	entrypointPat   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	scriptPathPat   = regexp.MustCompile(`^scripts/.+\.py$`)
 )
 
 func decodeStrict(data []byte, out any) error {
@@ -569,6 +572,41 @@ func findSchemaExport(exports []SchemaExportRef, id string) (SchemaExportRef, bo
 	return SchemaExportRef{}, false
 }
 
+func findEvidenceGuaranteeExport(exports []EvidenceGuaranteeExportRef, id string) (EvidenceGuaranteeExportRef, bool) {
+	for _, export := range exports {
+		if export.ID == id {
+			return export, true
+		}
+	}
+	return EvidenceGuaranteeExportRef{}, false
+}
+
+func validateScriptSchemaRef(skillName string, sources map[string]bool, field, scriptID string, ref ScriptSchemaRef, requireArtifact bool, compiled map[string]bool, diagnostics *[]Diagnostic) {
+	if !schemaRefPat.MatchString(ref.SourcePath) {
+		*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCRIPT_CONTRACT_INVALID", Path: ref.SourcePath, Message: "Script " + field + " source path must be schemas/*.schema.yaml"})
+	} else if !sources["skills/"+skillName+"/"+ref.SourcePath] {
+		*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCRIPT_CONTRACT_INVALID", Path: ref.SourcePath, Message: "Script " + field + " is not listed in sourceFiles"})
+	}
+	if requireArtifact {
+		if !isArtifactPath(ref.ArtifactPath) || !compiled[ref.ArtifactPath] {
+			*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "OUTPUT_FILE_MISSING", Path: ref.ArtifactPath, Message: "Script " + field + " is not a compiled file"})
+		}
+	}
+	if ref.SchemaID != "" && strings.TrimSpace(ref.SchemaID) == "" {
+		*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID", Path: scriptID, Message: "Script Schema id must be non-empty when present"})
+	}
+	for _, resource := range ref.Resources {
+		if !schemaRefPat.MatchString(resource.SourcePath) {
+			*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCRIPT_CONTRACT_INVALID", Path: resource.SourcePath, Message: "Script Schema resource source path must be schemas/*.schema.yaml"})
+		} else if !sources["skills/"+skillName+"/"+resource.SourcePath] {
+			*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "SCRIPT_CONTRACT_INVALID", Path: resource.SourcePath, Message: "Script Schema resource is not listed in sourceFiles"})
+		}
+		if !isArtifactPath(resource.ArtifactPath) || !compiled[resource.ArtifactPath] {
+			*diagnostics = append(*diagnostics, Diagnostic{Severity: "error", Phase: "C_STATIC", Code: "OUTPUT_FILE_MISSING", Path: resource.ArtifactPath, Message: "Script Schema resource is not a compiled file"})
+		}
+	}
+}
+
 // validJSONPointerFragment accepts the empty fragment, "#", or a "#/" JSON
 // Pointer whose "~" escapes are exactly "~0" and "~1". An invalid escape is
 // rejected instead of being decoded approximately.
@@ -621,6 +659,19 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 		}
 		if _, exists := closureByID[dependency.DependencyID]; exists {
 			diagnostics = append(diagnostics, invalid("DEPENDENCY_DUPLICATE", dependency.DependencyID, "duplicate dependency closure entry"))
+		}
+		guaranteeIDs := map[string]bool{}
+		for _, export := range dependency.EvidenceGuaranteeExports {
+			if export.ID == "" || export.Owner == "" || export.SourcePath == "" {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_IDENTITY_INVALID", dependency.DependencyID, "Evidence guarantee export identity is incomplete"))
+			}
+			if guaranteeIDs[export.ID] {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_DUPLICATE", export.ID, "duplicate Evidence guarantee export"))
+			}
+			guaranteeIDs[export.ID] = true
+			if err := ValidatePath(export.SourcePath); err != nil {
+				diagnostics = append(diagnostics, invalid("PATH_INVALID", export.SourcePath, "Evidence guarantee source path is invalid"))
+			}
 		}
 		closureByID[dependency.DependencyID] = dependency
 	}
@@ -756,6 +807,72 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.SchemaID, "context binding Schema id is absent from dependencyClosure"))
 			} else if export.Dialect != binding.Dialect {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dialect disagrees with dependencyClosure"))
+			}
+		}
+		scriptIDs := map[string]bool{}
+		for _, script := range skill.Scripts {
+			if !scriptIDPat.MatchString(script.ScriptID) {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "Script ID is invalid"))
+			}
+			if scriptIDs[script.ScriptID] {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "duplicate Script binding"))
+			}
+			scriptIDs[script.ScriptID] = true
+			if script.Purpose != "transform" && script.Purpose != "predicate" {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "Script purpose must be transform or predicate"))
+			}
+			if !entrypointPat.MatchString(script.Entrypoint) {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "Script entrypoint must be one Python function name"))
+			}
+			if !scriptPathPat.MatchString(script.SourcePath) {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.SourcePath, "Script source path must be scripts/*.py"))
+			} else if !sources["skills/"+skill.Name+"/"+script.SourcePath] {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.SourcePath, "Script source is not listed in sourceFiles"))
+			}
+			if !isArtifactPath(script.ArtifactPath) || !compiled[script.ArtifactPath] {
+				diagnostics = append(diagnostics, invalid("OUTPUT_FILE_MISSING", script.ArtifactPath, "Script source is not a compiled file"))
+			}
+			validateScriptSchemaRef(skill.Name, sources, "inputSchema", script.ScriptID, script.InputSchema, true, compiled, &diagnostics)
+			if script.OutputSchema != nil {
+				validateScriptSchemaRef(skill.Name, sources, "outputSchema", script.ScriptID, *script.OutputSchema, true, compiled, &diagnostics)
+			}
+			if script.Purpose == "transform" && script.OutputSchema == nil {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "transform Script requires an outputSchema"))
+			}
+			if script.Purpose == "predicate" && script.OutputSchema != nil {
+				diagnostics = append(diagnostics, invalid("SCRIPT_CONTRACT_INVALID", script.ScriptID, "predicate Script must not declare an outputSchema"))
+			}
+		}
+		evidenceKeys := map[string]bool{}
+		for _, binding := range skill.EvidenceGuarantees {
+			if binding.PredicateID == "" || binding.Parameter == "" || binding.Guarantee == "" ||
+				binding.DependencyID == "" || !isURI(binding.StablePackageID) ||
+				binding.ExportID == "" || binding.Owner == "" || binding.SourcePath == "" {
+				diagnostics = append(diagnostics, invalid("EVIDENCE_GUARANTEE_LINK_INVALID", skill.Name, "Evidence guarantee binding identity is incomplete"))
+			}
+			key := binding.PredicateID + "\x00" + binding.Parameter + "\x00" + binding.Guarantee
+			if evidenceKeys[key] {
+				diagnostics = append(diagnostics, invalid("EVIDENCE_GUARANTEE_LINK_INVALID", binding.Guarantee, "duplicate Evidence guarantee binding"))
+			}
+			evidenceKeys[key] = true
+			dependency, ok := closureByID[binding.DependencyID]
+			if !ok {
+				diagnostics = append(diagnostics, invalid("EVIDENCE_GUARANTEE_LINK_INVALID", binding.Guarantee, "Evidence guarantee dependency is absent from dependencyClosure"))
+				continue
+			}
+			if dependency.StablePackageID != binding.StablePackageID {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_ID_MISMATCH", binding.Guarantee, "Evidence guarantee stable package id disagrees with dependencyClosure"))
+			}
+			export, ok := findEvidenceGuaranteeExport(dependency.EvidenceGuaranteeExports, binding.ExportID)
+			if !ok {
+				diagnostics = append(diagnostics, invalid("EVIDENCE_GUARANTEE_LINK_INVALID", binding.ExportID, "Evidence guarantee export is absent from dependencyClosure"))
+				continue
+			}
+			if export.Owner != binding.Owner {
+				diagnostics = append(diagnostics, invalid("DEPENDENCY_OWNER_MISMATCH", binding.ExportID, "Evidence guarantee owner disagrees with dependencyClosure"))
+			}
+			if export.SourcePath != binding.SourcePath {
+				diagnostics = append(diagnostics, invalid("EVIDENCE_GUARANTEE_LINK_INVALID", binding.ExportID, "Evidence guarantee source path disagrees with dependencyClosure"))
 			}
 		}
 		if skill.RequestSchema != nil {

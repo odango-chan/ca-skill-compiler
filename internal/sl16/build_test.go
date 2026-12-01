@@ -46,8 +46,17 @@ func TestBuildProcedureOnlyArtifact(t *testing.T) {
 	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
 		t.Fatalf("manifest invalid: %+v", diagnostics)
 	}
-	if len(result.OutputFiles) != 2 {
+	if len(result.OutputFiles) != 5 {
 		t.Fatalf("outputFiles = %+v", result.OutputFiles)
+	}
+	for _, path := range []string{
+		"skills/demo/compiled/scripts/transform.py",
+		"skills/demo/compiled/scripts/schemas/1.json",
+		"skills/demo/compiled/scripts/schemas/2.json",
+	} {
+		if _, ok := files[path]; !ok {
+			t.Fatalf("missing script artifact file: %s (have %v)", path, sortedKeys2(files))
+		}
 	}
 }
 
@@ -210,7 +219,11 @@ func TestBuildSuccessKeepsWarningDiagnostics(t *testing.T) {
 	}
 }
 
-func TestBuildAssemblyFailureKeepsEarlierWarnings(t *testing.T) {
+func TestBuildFailureKeepsEarlierWarnings(t *testing.T) {
+	// CA-SL 1.6.0 Script argument binding resolves literals before assembly, so
+	// a non-finite scalar is now a SCRIPT_CONTRACT_INVALID failure. The invariant
+	// under test is that a failure raised after dependency resolution still
+	// carries the earlier UNUSED_DEPENDENCY warning.
 	procedure := "start: n1\nnodes:\n  n1:\n    operation:\n      script: transform\n      arguments:\n        value: .inf\n      routes:\n        SUCCEEDED: SUCCEEDED\n"
 	files := assurancePackage("{}", map[string]string{"skills/demo/assurance/procedure.yaml": procedure})
 	request := buildRequestFromFiles(files)
@@ -227,7 +240,7 @@ func TestBuildAssemblyFailureKeepsEarlierWarnings(t *testing.T) {
 	if result.Success || len(artifact) != 0 {
 		t.Fatalf("assembly failure produced an artifact: %+v", result)
 	}
-	if !containsCode(result.Diagnostics, "UNUSED_DEPENDENCY") || !containsCode(result.Diagnostics, "ARTIFACT_ASSEMBLY_INVALID") {
+	if !containsCode(result.Diagnostics, "UNUSED_DEPENDENCY") || !containsCode(result.Diagnostics, "SCRIPT_CONTRACT_INVALID") {
 		t.Fatalf("failure diagnostics dropped the earlier warning: %+v", result.Diagnostics)
 	}
 }

@@ -75,6 +75,17 @@ nodes:
       routes:
         SUCCEEDED: SUCCEEDED
 `,
+		"skills/" + skill + "/scripts/manifest.yaml": `scripts:
+  transform:
+    file: scripts/transform.py
+    entrypoint: run
+    purpose: transform
+    inputSchema: schemas/transform-input.schema.yaml
+    outputSchema: schemas/transform-output.schema.yaml
+`,
+		"skills/" + skill + "/scripts/transform.py":                 "def run(value=None):\n    return {}\n",
+		"skills/" + skill + "/schemas/transform-input.schema.yaml":  `{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}`,
+		"skills/" + skill + "/schemas/transform-output.schema.yaml": `{"type":"object","additionalProperties":false,"properties":{}}`,
 	}
 }
 

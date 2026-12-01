@@ -98,6 +98,7 @@ type Skill struct {
 	Contract     *Contract
 	Procedure    *Procedure
 	Predicates   *PredicateSet
+	Scripts      *ScriptRegistry
 	FrontMatter  *yaml.Node
 }
 
@@ -202,6 +203,11 @@ func ParsePackage(files map[string][]byte) (*Package, []Diagnostic) {
 			predicates, predicateDiagnostics := ParsePredicates(base+"assurance/predicates.yaml", data)
 			diagnostics = append(diagnostics, predicateDiagnostics...)
 			skill.Predicates = predicates
+		}
+		if data, ok := files[base+"scripts/manifest.yaml"]; ok {
+			registry, registryDiagnostics := ParseScriptRegistry(base+"scripts/manifest.yaml", data)
+			diagnostics = append(diagnostics, registryDiagnostics...)
+			skill.Scripts = registry
 		}
 	}
 	sortDiagnostics(diagnostics)

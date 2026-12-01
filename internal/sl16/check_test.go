@@ -2,10 +2,31 @@ package sl16
 
 import "testing"
 
+const defaultTransformRegistry = `scripts:
+  transform:
+    file: scripts/transform.py
+    entrypoint: run
+    purpose: transform
+    inputSchema: schemas/transform-input.schema.yaml
+    outputSchema: schemas/transform-output.schema.yaml
+`
+
+const defaultTransformScript = `def run(value=None):
+    return {}
+`
+
+const defaultTransformInputSchema = `{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}`
+
+const defaultTransformOutputSchema = `{"type":"object","additionalProperties":false,"properties":{}}`
+
 func assurancePackage(contract string, extra map[string]string) map[string][]byte {
 	files := map[string][]byte{
-		"skills/demo/SKILL.md":                []byte("---\nname: demo\ndescription: demo\n---\n"),
-		"skills/demo/assurance/contract.yaml": []byte(contract),
+		"skills/demo/SKILL.md":                             []byte("---\nname: demo\ndescription: demo\n---\n"),
+		"skills/demo/assurance/contract.yaml":              []byte(contract),
+		"skills/demo/scripts/manifest.yaml":                []byte(defaultTransformRegistry),
+		"skills/demo/scripts/transform.py":                 []byte(defaultTransformScript),
+		"skills/demo/schemas/transform-input.schema.yaml":  []byte(defaultTransformInputSchema),
+		"skills/demo/schemas/transform-output.schema.yaml": []byte(defaultTransformOutputSchema),
 	}
 	for path, content := range extra {
 		files[path] = []byte(content)

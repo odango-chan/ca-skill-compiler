@@ -433,6 +433,74 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
+	artifactManifestScriptsAndEvidence := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure", "ca-sl-1.6.0.script-registry"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [{
+			"dependencyId": "mas",
+			"stablePackageId": "urn:example:mas",
+			"version": "1.6.0",
+			"publisher": {"id": "urn:example:publisher", "kind": "owner"},
+			"callableExports": [],
+			"schemaExports": [],
+			"evidenceGuaranteeExports": [{"id": "guarantee.qos", "owner": "urn:example:publisher", "sourcePath": "evidence.json"}]
+		}],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": [
+				"skills/demo/scripts/normalize.py",
+				"skills/demo/schemas/normalize-input.schema.yaml",
+				"skills/demo/schemas/normalize-output.schema.yaml"
+			],
+			"compiledFiles": [
+				"skills/demo/compiled/procedure.json",
+				"skills/demo/compiled/scripts/normalize.py",
+				"skills/demo/compiled/scripts/schemas/1.json",
+				"skills/demo/compiled/scripts/schemas/2.json"
+			],
+			"capabilityBindings": [],
+			"scripts": [{
+				"scriptId": "normalize",
+				"purpose": "transform",
+				"entrypoint": "run",
+				"sourcePath": "scripts/normalize.py",
+				"artifactPath": "skills/demo/compiled/scripts/normalize.py",
+				"inputSchema": {
+					"sourcePath": "schemas/normalize-input.schema.yaml",
+					"artifactPath": "skills/demo/compiled/scripts/schemas/1.json",
+					"resources": []
+				},
+				"outputSchema": {
+					"sourcePath": "schemas/normalize-output.schema.yaml",
+					"artifactPath": "skills/demo/compiled/scripts/schemas/2.json",
+					"resources": []
+				}
+			}],
+			"evidenceGuarantees": [{
+				"predicateId": "ok",
+				"parameter": "label",
+				"guarantee": "mas::guarantee.qos",
+				"dependencyId": "mas",
+				"stablePackageId": "urn:example:mas",
+				"exportId": "guarantee.qos",
+				"owner": "urn:example:publisher",
+				"sourcePath": "evidence.json"
+			}]
+		}],
+		"outputFiles": [
+			{"path": "skills/demo/compiled/procedure.json", "role": "procedure"},
+			{"path": "skills/demo/compiled/scripts/normalize.py", "role": "script-source"},
+			{"path": "skills/demo/compiled/scripts/schemas/1.json", "role": "script-schema"},
+			{"path": "skills/demo/compiled/scripts/schemas/2.json", "role": "script-schema"}
+		]
+	}`
+
 	cases := []struct {
 		name       string
 		schema     string
@@ -458,6 +526,7 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"interface package schema plus evidence", "interface-package", interfacePackageSchemaAndEvidence, false},
 		{"artifact manifest local g4 and when", "artifact-manifest", artifactManifestG4, true},
 		{"artifact manifest context bindings", "artifact-manifest", artifactManifestContextBindings, true},
+		{"artifact manifest scripts and evidence guarantees", "artifact-manifest", artifactManifestScriptsAndEvidence, true},
 		{"artifact manifest dialect/location mismatch", "artifact-manifest", artifactManifestDialectMismatch, false},
 		{"artifact manifest when source location", "artifact-manifest", artifactManifestWrongWhenSource, false},
 	}
