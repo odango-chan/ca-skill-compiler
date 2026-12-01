@@ -152,14 +152,14 @@ jobs:
           SR031_INTERFACE_PACKAGE: ${{ github.workspace }}/.sr031-package
           # Also emit the deterministic artifact handoff consumed by the Runtime
           # fixture gate (TEST_FIXTURE_ONLY evidence, not a Golden/release).
-          ARTIFACT_HANDOFF_DIR: ${{ github.workspace }}/.artifact-handoff
+          ARTIFACT_HANDOFF_DIR: ${{ github.workspace }}/artifact-handoff
         run: go test ./tests/provider -run TestCrossProducerAPIConsumptionLoop -count=1 -v
 
       - name: Upload the /2 artifact handoff
         uses: actions/upload-artifact@v4
         with:
           name: compiler-api2-artifact-handoff
-          path: .artifact-handoff
+          path: artifact-handoff
           if-no-files-found: error
 
       - name: Diff check
