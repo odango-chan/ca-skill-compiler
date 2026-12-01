@@ -263,6 +263,11 @@ func TestRuntimeRejectsDuplicateContextBinding(t *testing.T) {
 			copy.SchemaPath = "other.json"
 			return copy
 		}()},
+		{"same identity, different dialect", func() api2.ContextBinding {
+			copy := original
+			copy.Dialect = "openapi-3.0"
+			return copy
+		}()},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
