@@ -133,6 +133,8 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | §10.5 | 无 digest/签名/Trust Registry；仅 1.6.0 | `contract_package_test.go`、api2 契约测试 | 已实现 |
 | §10.6 | contextBindings 不变量 + Runtime 恢复算法 | `tests/runtime`；ca-runtime 真实集成未执行 | 实现完成，Runtime 集成 BLOCKED |
 
+> AC-013-03 冻结评审输入包（字段集合/语义边界/证据索引/待裁决问题）见 [ac-013-03-field-freeze-input-20261201.zh-CN.md](ac-013-03-field-freeze-input-20261201.zh-CN.md)；该文件是评审输入，不是冻结结论。
+
 ## 3. 逐 AC 状态
 
 | AC | 状态 | 证据 | 未满足项 |
@@ -444,3 +446,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | 第十四轮（跨生产者循环） | DeepSeek Harness（lead） | §5.12、修订记录 | 新增 Compiler 跨生产者 `/2` 联合消费门禁：单 Skill 同时使用 Publisher 原生 `/2` 包与 SR-031 interim bridge（外部 OAS3 根）；本机真实 Publisher + 真实 3GPP bundle 通过，CI 用 pinned synthetic 双包真实执行 | 把「Publisher + Source Bundle 同一 Skill 消费」变成可执行证据；仍不升级任何 AC | Compiler #75；ca-client-tools #49；ca-skills #93/#94；Issue #62 |
 | 2026-12-01 | 第十五轮（Compiler→Runtime handoff） | DeepSeek Harness（lead） | §5.12、修订记录 | 跨生产者 `/2` 门禁增加 `ARTIFACT_HANDOFF_DIR` 确定性 artifact+provenance 输出并由 CI 上传；Runtime 侧新增消费该真实 Compiler `/2` 产物的 fixture 门禁（Context + requestSchema 恢复） | 把 Compiler→Runtime 的 `/2` handoff 变成可执行、可复现证据；仍不升级 AC-013-03，输入为 synthetic fixture | Compiler #76；ca-runtime #181；Issue #62 |
 | 2026-12-01 | 第十七轮（handoff provenance 固定 + drift guard 位置更正） | DeepSeek Harness（lead） | §5.12、修订记录 | handoff provenance 增加 `COMPILER_COMMIT` 固定产出契约 commit（CI 固定值而非 PR head），使 Runtime drift guard 字节比较确定；§5.12 更正为 drift guard 位于 Runtime CI（`ca-runtime` 私有，Compiler #77 因此关闭），并记录 CI 日志证据 | 关闭上一轮自评 P2（provenance 无 commit；drift guard 位置不可行），保持 handoff 可复现 | Compiler #78；ca-runtime #182/#183；Issue #62 |
+| 2026-12-01 | 第十九轮（AC-013-03 冻结输入） | DeepSeek Harness（lead） | §1-§3 引用、修订记录 | 新增 AC-013-03 字段冻结评审输入包（A 组建议冻结：contextBindings/requestSchema；B 组保留 additive：scripts/evidenceGuarantees），含字段形状、双侧实现证据、待裁决问题与冻结完成判定 | 把分散在 PR/Issue 的冻结材料固定成可复核输入，便于总控/独立复评裁决；不构成冻结或批准 | Issue #62；Next SR-013 §2/§5.5；contracts/2 |
