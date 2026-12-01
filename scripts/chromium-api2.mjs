@@ -184,10 +184,11 @@ self.onmessage = async (event) => {
     const result = await WebAssembly.instantiateStreaming(fetch('skillc2.wasm'), go.importObject);
     go.run(result.instance);
     const deadline = Date.now() + 10000;
-    while ((typeof self.skillc2Build !== 'function' || typeof self.skillc2Inspect !== 'function') && Date.now() < deadline) {
+    while ((typeof self.skillc2Build !== 'function' || typeof self.skillc2Inspect !== 'function' || typeof self.skillc2Check !== 'function') && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    const fn = event.data.command === 'inspect' ? self.skillc2Inspect : self.skillc2Build;
+    const fn = event.data.command === 'inspect' ? self.skillc2Inspect
+      : event.data.command === 'check' ? self.skillc2Check : self.skillc2Build;
     if (typeof fn !== 'function') {
       self.postMessage({ error: event.data.command + ' was not registered' });
       return;
@@ -380,6 +381,20 @@ async function main() {
     fail(`unexpected inspection projection: ${JSON.stringify(wasmInspection)}`);
   }
 
+  // `check` is snapshot-aware on both hosts: an external OAS 3.0 input-typed when
+  // must type identically instead of failing closed only in the WASM build.
+  const checkRequest = externalOAS3Request(true);
+  const checkRequestPath = path.join(webRoot, 'check-request.json');
+  writeFileSync(checkRequestPath, JSON.stringify(checkRequest));
+  const nativeCheck = spawnSync(nativeExe, ['check', '--request', checkRequestPath], { encoding: 'utf8' });
+  if (nativeCheck.status !== 0) fail(`native check failed: ${nativeCheck.stdout}\n${nativeCheck.stderr}`);
+  const nativeCheckResult = JSON.parse(nativeCheck.stdout.trim().split('\n').pop());
+  if (!nativeCheckResult.success) fail(`native check rejected the external OAS3 input when: ${JSON.stringify(nativeCheckResult.diagnostics)}`);
+  const checkRun = await runBrowser(checkRequest, 'check', 'check');
+  if (JSON.stringify(nativeCheckResult) !== JSON.stringify(checkRun.payload)) {
+    fail(`check result differs between Native and Chromium Worker: ${JSON.stringify(nativeCheckResult)} vs ${JSON.stringify(checkRun.payload)}`);
+  }
+
   console.log(JSON.stringify({
     status: 'PASS', typeUrl: wasmResult.apiVersion,
     files: [...allPaths].sort(), outputFiles: g4Run.wasmResult.outputFiles.length,
@@ -388,6 +403,8 @@ async function main() {
     oas3TransportBytes: oas3Run.buildRun.transportBytes,
     oas3WhenFiles: [...oas3WhenRun.paths].sort(), oas3WhenOutputFiles: oas3WhenRun.wasmResult.outputFiles.length,
     oas3WhenTransportBytes: oas3WhenRun.buildRun.transportBytes,
+    checkSuccess: checkRun.payload.success,
+    checkTransportBytes: checkRun.transportBytes,
     inspectDependencies: wasmInspection.dependencies.length,
     inspectTransportBytes: inspectRun.transportBytes,
   }));

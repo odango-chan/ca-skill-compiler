@@ -175,6 +175,13 @@ func (b *oas3InputTypeBuilder) build(node *yaml.Node, sourcePath, path string) (
 		if !ok {
 			return nil, false
 		}
+		// Sibling properties beside anyOf/oneOf are additional AND constraints.
+		if hasOwn {
+			combined, ok = b.combine([]*oas3InputType{own, combined}, oas3MergeAnd, resolvedPath, path)
+			if !ok {
+				return nil, false
+			}
+		}
 		merged = combined
 	case hasOwn:
 		merged = own

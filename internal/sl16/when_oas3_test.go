@@ -230,6 +230,43 @@ func TestOAS3WhenNullableArrayAndNestedArray(t *testing.T) {
 	}
 }
 
+func TestOAS3WhenSiblingKeywordsBesideComposition(t *testing.T) {
+	// Sibling properties beside anyOf are additional AND constraints, not
+	// decoration: both the sibling object and the branch intersection are typed.
+	anyOfWithSiblings := `"Root": {
+		"type": "object", "required": ["base"], "properties": {"base": {"type": "string"}},
+		"anyOf": [
+			{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}},
+			{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}}
+		]
+	}`
+	_, result := buildOAS3When(t, `(input.base == "x") && (input.kind == "y")`, anyOfWithSiblings)
+	if !result.Success {
+		t.Fatalf("anyOf with sibling properties rejected: %+v", result.Diagnostics)
+	}
+
+	allOfWithSiblings := `"Root": {
+		"type": "object", "required": ["base"], "properties": {"base": {"type": "string"}},
+		"allOf": [
+			{"type": "object", "required": ["extra"], "properties": {"extra": {"type": "integer"}}}
+		]
+	}`
+	_, result = buildOAS3When(t, `(input.base == "x") && (input.extra > 0)`, allOfWithSiblings)
+	if !result.Success {
+		t.Fatalf("allOf with sibling properties rejected: %+v", result.Diagnostics)
+	}
+
+	// A sibling property conflicting with a branch property is ambiguous.
+	conflicting := `"Root": {
+		"type": "object", "properties": {"value": {"type": "string"}},
+		"anyOf": [{"type": "object", "properties": {"value": {"type": "integer"}}}]
+	}`
+	_, result = buildOAS3When(t, `has(input.value)`, conflicting)
+	if result.Success || !containsCode(result.Diagnostics, "SCHEMA_INVALID") {
+		t.Fatalf("sibling/branch type conflict accepted: %+v", result)
+	}
+}
+
 func TestOAS3WhenUnsupportedSchemaFailsClosed(t *testing.T) {
 	cases := []struct {
 		name       string

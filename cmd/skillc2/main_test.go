@@ -165,6 +165,18 @@ func TestCLICheckIsSnapshotAware(t *testing.T) {
 	if code := run([]string{"check", "--request", requestPath}, &stdout, &stderr); code != 1 {
 		t.Fatalf("check without pinned snapshot exited %d, want 1: %s", code, stdout.String())
 	}
+	// A request that selects no target fails the static check exactly like Build.
+	request.Targets = []string{"missing-skill"}
+	raw, _ = json.Marshal(request)
+	requestPath = writeRequest(t, raw)
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check", "--request", requestPath}, &stdout, &stderr); code != 1 {
+		t.Fatalf("check with unselected target exited %d, want 1: %s", code, stdout.String())
+	}
+	if !bytes.Contains(stdout.Bytes(), []byte("TARGET_MISSING")) {
+		t.Fatalf("missing TARGET_MISSING diagnostic: %s", stdout.String())
+	}
 }
 
 func TestCLIRejectsLegacyRequestAndExistingOutput(t *testing.T) {

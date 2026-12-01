@@ -37,12 +37,22 @@ func CheckRequest(request api2.BuildRequest) (*CheckResult, []api2.Diagnostic) {
 		return checkResult, sortedAPIDiagnostics(diagnostics)
 	}
 	snapshots := snapshotsFromRequest(request)
+	selected := 0
 	for _, checked := range checkResult.Skills {
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
 		}
+		selected++
 		_, _, _, linkDiagnostics := LinkCapabilities(checked, snapshots)
 		diagnostics = append(diagnostics, convertDiagnostics(linkDiagnostics)...)
+	}
+	if len(request.Targets) > 0 && selected == 0 {
+		// Mirror Build so a static check never reports success for a request that
+		// cannot select a target.
+		diagnostics = append(diagnostics, api2.Diagnostic{
+			Severity: "error", Phase: "C_STATIC", Code: "TARGET_MISSING",
+			Message: "BuildRequest selected no Assurance Skill",
+		})
 	}
 	return checkResult, sortedAPIDiagnostics(diagnostics)
 }

@@ -180,9 +180,10 @@ descriptor. Such an Artifact lists `ca-sl-1.6.0.oas3-when-input-typing` in
 
 The snapshot-less `Check` pass cannot type an external `input` reference, so it
 reports that boundary explicitly; Build and the snapshot-aware `CheckRequest` entry
-(the `skillc2 check` CLI) run the link pass with the resolved snapshots and type the
-expression exactly as Build does. A typing failure fails the Build closed: no
-Artifact is emitted with an approximated input type.
+(the `skillc2 check` CLI and the `skillc2Check` WASM function) run the link pass
+with the resolved snapshots and type the expression exactly as Build does. A typing
+failure fails the Build closed: no Artifact is emitted with an approximated input
+type.
 
 Runtime recovery is symmetric: given only the Artifact bytes plus the pinned
 snapshots, `RecoverRequestSchemaRoots` re-checks the dependency identity tuple,
