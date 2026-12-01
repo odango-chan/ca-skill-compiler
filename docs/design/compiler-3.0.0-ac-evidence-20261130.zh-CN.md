@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_ISSUE_64_TARGETED_INDEPENDENT_REVIEW**（第八轮：外部 OAS3 requestSchema 根别名 + 07d CEL 输入类型推导实现切片）；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 状态：**POST_MERGE_EVIDENCE（第九轮：Compiler #65/#66/#67/#68/#69 已按串行顺序合并；独立复评已记录、P2 待整改；不改变 SR-013 / SR-029 状态，不构成 AC PASS，不表示已发布）**。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -33,9 +33,12 @@
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64)（OPEN；本切片实施入口） |
 | 第八轮实施分支 | `feat/compiler-sl16-oas3-request-schema-20261201` |
 | 第八轮实施 Head（首轮 CI 已执行） | `60149592479d1dea66929838496367fab48d6d95` |
-| 第八轮实施 PR | [Compiler #66](https://github.com/odango-chan/ca-skill-compiler/pull/66)（OPEN；待独立复评，不自行批准/合并） |
+| 第八轮实施 PR | [Compiler #66](https://github.com/odango-chan/ca-skill-compiler/pull/66)（**MERGED**，merge `0ddfc8b`） |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
 | 追踪 Issue | #62（OPEN） |
+| 合并基线（main） | `0edefe7`（#68 合并后）；串行合并顺序 #67 → #69 → #65 → #66 → #68 |
+| 合并提交 | #67 `6c315b3`、#69 `8c71882`、#65 `fe0aeb1`、#66 `0ddfc8b`（rebase head `8f9dc25`）、#68 `0edefe7`（rebase head `cc94c7a`） |
+| 独立复评 | #67 Review `6127560746`（APPROVE_FOR_MERGE）；#69 `6127561086`（APPROVE_FOR_MERGE）；#65×#66 联合复评 `6127596037`（PAIR_APPROVED_FOR_SERIAL_MERGE）+ #66 rebase 复审评论；#68 `6127596406`（APPROVE_FOR_MERGE）+ rebase 复审评论。全部 0 P1，P2 为非阻断整改项 |
 | CA-SL 正式输入 | `ca-sl-1.6.0` → `ce6301fd83f7e214044c7c13c3dcc400a6ec0b95` |
 | Owner 正式输入 | `owner-mas-1.6.0` → `989e064cc02d4851d1e334a226bbcfd37524d5a3` |
 | Provider | 最新仍 `v1.2.0`；G0-06 MISSING |
@@ -81,6 +84,17 @@
 
 `env-openamsm` 为私有仓库，官方 Owner 资产无法匿名下载。工作流因此在 `OWNER_RELEASE_TOKEN` 未配置时发布显式 NOT_RUN notice，并把 Owner 消费步骤标为 skipped，**不**把它写成 PASS。
 
+### 1.2 合并后 CI 与复评记录（第九轮，2026-12-01）
+
+| 工作流 | Head | 结论 | 证据 |
+|---|---|---|---|
+| 三个 workflow（official inputs / integration acceptance / documentation integrity） | #66 rebase head `8f9dc25` | success | run 46608757838 / 46608757848 / 46608757895 |
+| 三个 workflow | #68 rebase head `cc94c7a` | success（official-inputs 首次外部 release 下载 HTTP 618 瞬时失败，rerun 后 success） | run 46610364301（rerun）/ 46610364215 / 46610364218 |
+| 三个 workflow | main `0ddfc8b`（#66 merge） | success | run 46609115730 / 46609115723 / 46609115674 |
+| 三个 workflow | main `0edefe7`（#68 merge，最终基线） | success | run 46610757624 / 46610757617 / 46610757595 |
+| 真实 Owner 1.6.0 门禁 | 本机合并基线 `0edefe7` + pinned `owner-mas-1.6.0` | **PASS**（22/22 binding、44 Schema exports、Verify 通过、无 digest），CI Owner step 仍 NOT_RUN（`OWNER_RELEASE_TOKEN` 未配置） | §4 本机实测 |
+| 真实 Provider 2.0.0-rc.1 candidate 消费 | 本机合并基线 `0edefe7` + `ca-client-tools/dist/provider-2.0.0-rc.1/interface` | **PASS（TEST_FIXTURE_ONLY）**；不是 Provider 2.0.0 验收，G0-06 仍 MISSING | §4 本机实测 |
+
 ## 2. `/2` 机器契约（AC-013-03）
 
 | 契约 | API 身份 | Schema |
@@ -123,7 +137,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC | 状态 | 证据 | 未满足项 |
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
-| AC-013-02 | **PARTIAL（Script Registry / Evidence guarantee 已实现于 PR #65，待独立复评；本分支基于 main，尚未包含该实现）** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence **与 nonNull**（required-but-nullable ancestor 拒绝）；阶段级 Producer 可用性；来源 snapshot index；**`inputs.<name>` 键名修正**；Predicate 本地 Schema G.4 门禁；Predicate Evidence shape/参数校验；参数绑定与签名；R4-P1-01～03 与 R5-P1-01 已由第六轮独立复评确认关闭；第七轮确认 0 P1；24 项 Golden 已在 CI 实际执行。**PR #65 已实现 Script Registry 输入 Schema 绑定与 Predicate Evidence guarantee 归属（含 `scripts[]` / `evidenceGuarantees[]` Artifact 字段与 CLI/Chromium/Python 证据），待独立复评** | 本分支（#66，基于 `main@f14ab48`）不包含 #65 的 Script/Evidence 实现，因此 `validationScope.notValidated` 仍声明 `script-registry-binding` / `predicate-evidence-guarantee-link`；#65 合并后这两个义务应移入 validatedPasses 并同步本节。AC-013-02 在独立复评确认前继续 PARTIAL |
+| AC-013-02 | **实现完成并已合入 main（PR #65 merge `fe0aeb1`）；独立复评已记录（联合复评 Review `6127596037`，0 P1；2 个 P2 待整改）；不自称 PASS** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence 与 nonNull；阶段级 Producer 可用性；Predicate 本地 Schema 与 Evidence 校验；参数绑定与签名；**Script Registry（`scripts/manifest.yaml` 结构/file/entrypoint/purpose/inputSchema/outputSchema、引用绑定、transform 参数绑定、Predicate `evidence` projection）**；**`evidence.requires` → 依赖声明唯一 `evidenceGuarantee` export（owner/sourcePath/pinned snapshot）**；Artifact additive 字段 `skills[].scripts[]` / `skills[].evidenceGuarantees[]` / `dependencyClosure[].evidenceGuaranteeExports[]`；合并后 `validationScope` 已把 `script-registry` / `script-contract` / `predicate-evidence-guarantee-link` 移入 validatedPasses（`script-execution` 仍 notValidated）；24 项 Golden CI 实际执行 | AC-013-02 的剩余项转为正式发布证据（Compiler 3.0.0 Release / 产品验收）；本证据矩阵不把「已合并 + 复评通过」升级为 AC PASS，发布仍未授权 |
 | AC-013-03 | **冻结候选（第五轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **Manifest 自校验 + 重复 pinned alias / 重复 Context name / 重复 dependencyClosure fail-closed**、**完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6；**本轮新增外部 OAS3 根与输入型 when 的 Build/Verify 正反向（descriptor/manifest 篡改、缺文件、多余文件、`check` 三宿主一致）** | 正式 SR-031 OAS3 Golden 仍 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
@@ -131,7 +145,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC-013-07 | **BLOCKED / NOT_RUN（正式 Source Bundle 未发布）**；实现切片见 §5.9 | 外部 OAS3 在本地 G.4 路径显式 fail-closed；跨文件 fragment 仅在声明文件与 pinned 闭包内解析；本轮新增别名导入、OAS 3.0 keyword 闭包校验、**07d CEL 输入类型推导**、07f 失败隔离、07h optional enum fixture、07i 开放对象、07j Artifact dialect closure 与 Runtime 侧 pinned 恢复 | SR-031 Source Bundle 未发布；07a/07b/07g 正式 dependency kind / wire / Golden 未冻结 |
 | AC-029-03/06/07 | PASS（实施范围） | 双向一对一 + orphan Callable 拒绝；每个 Procedure 使用点阶段校验；多 Skill 同 package 的 Callable/Schema exports 合并而非 first-wins | — |
 | AC-029-05 | BLOCKED | 仅 TEST_FIXTURE_ONLY 算法验证 | Provider 2.0.0 / Codec READ |
-| AC-029-10 | **NOT_REPRODUCED（2026-12-01 复现审计；原记 PASS 不可复现，见 §5.10）** | `tests/owner`：原记 22/22 binding、44 Schema exports、Verify 通过，但当前 `main@f14ab48` + pinned Owner 资产下该测试 FAIL（`INPUT_TYPE_MISMATCH: required Callable Input Schema argument is missing`）；正式 Publisher Interface Package 未发布 | Owner 门禁在 CI 为 NOT_RUN；待决定修正 fixture 还是调整参数语义后重新取证 |
+| AC-029-10 | **PASS（本机真实 Owner 1.6.0 资产，PR #67 修复后复现；CI Owner step 仍 NOT_RUN）** | `tests/owner`（PR #67 合并后，main `0edefe7` + pinned `owner-mas-1.6.0`）：22/22 Capability binding、22 Callable identity/Effect/Owner 与真实 Owner 契约一致、44 Schema exports、`Verify` 通过、manifest 无 digest；原 `arguments: {}` 与 required Callable Input Schema 冲突已按 CA-SL 1.6.0 §5.3/§6.2 用 `contexts` + `inputs` 绑定修复。CI 未配置 `OWNER_RELEASE_TOKEN` → 官方 Owner 门禁 NOT_RUN（不得写成 CI PASS） | CI Owner 门禁仍 NOT_RUN（私有资产凭据缺失）；正式 Publisher Interface Package 未发布 |
 
 ## 4. Golden 与互操作证据
 
@@ -147,14 +161,17 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 - 第五轮语义（代码 Head `302d914`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无输出。新增用例：`TestSourcePathRejectsNullableAncestor`（G.4 / OAS3 两子例）、`TestInputsDerivedPathRejectsNullableAncestor`、`TestInputsDerivedPathResolves`、`TestRuntimeRejectsVersionOrPublisherDrift`、`TestRuntimeRecoversSameContextNamePerSkill`、`TestRuntimeRejectsDuplicateContextInsideSkill`。CI run 46550861725 / 46550861886 / 46550861735 已执行同一全量测试。
 - 真实 Owner：原记录为 `tests/owner` 本地 PASS（真实解包目录）；**2026-12-01 复现审计未能复现**（见 §5.10）。CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
 
+- **合并后本机完整复测（最终基线 `0edefe7`，2026-12-01）**：`GOWORK=off OWNER_MAS_PACKAGE=<owner-mas-1.6.0> PROVIDER_RC_PACKAGE=<provider-2.0.0-rc.1/interface> go test ./... -count=1` → **全部包 PASS**（含 `tests/owner` 真实 Owner 门禁与 `tests/provider` 真实 Provider candidate）；`go vet ./...` 退出 0；`CGO_ENABLED=0 go build ./...` 与 `GOOS=js GOARCH=wasm go build ./cmd/skillc-wasm` 成功。CI 在 main `0edefe7` 的三个 workflow 亦 success（见 §1.2）。
+
 ## 5. 发布门槛清单（当前）
 
 | 门槛 | 状态 |
 |---|---|
 | `/2` DTO/Manifest 正式冻结 | 候选；待独立复评 |
 | CA-SL 1.6.0 正式语义消费 | PASS（语言本地范围；nullable 已完成，OAS3 子例归 AC-013-07） |
-| Owner 1.6.0 真实 Package 消费 | **NOT_REPRODUCED（2026-12-01 复现审计，见 §5.10）**；CI NOT_RUN（私有仓库无凭据） |
-| Provider 2.0.0 真实 Package 消费 | BLOCKED |
+| Owner 1.6.0 真实 Package 消费 | **PASS（本机真实资产，PR #67 修复后，见 §5.10 与本轮 §1.2）**；CI NOT_RUN（私有仓库无凭据） |
+| Provider 2.0.0 真实 Package 消费 | **TEST_FIXTURE_ONLY 可消费（PR #69）**；正式 Provider 2.0.0 Package / 验收 BLOCKED；G0-06 MISSING |
+| Publisher `/2` 原生输出 | **BLOCKED**：`ca-client-tools` 仍输出 `interface-package/v1alpha1` + `languageTarget=v1alpha5`；PR #68 只固定迁移差异（见 `contracts/2/PROVIDER-HANDOFF.md` §8），不是 Publisher 实现 |
 | 24 项 Golden 实际执行 | CI PASS（run 46380508488）：官方资产 + 摘要校验 + 逐字节溯源 + 12 项 Compiler 执行，其余 12 项 Host/Blocked 如实标注 |
 | Go/Python 互操作 | CI PASS（run 46380508488，CPython 3.14.6 / protobuf 7.36.2）；nullable 三态 9/9 + optional array 三态 6/6 |
 | Build/Verify 正反向 | PASS（含外部 OAS3 根与输入型 when 的 TEST_FIXTURE_ONLY 正反向；正式 SR-031 Golden 与 Provider 仍 BLOCKED） |
@@ -331,7 +348,21 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 2. 或重新评审「`arguments` 是否必须绑定 Callable Input Schema 的全部 required 属性」这条 #63 引入的语义（若允许 Host 运行期补齐，则应显式记录在 EC02 / Artifact 契约中）。
 3. 在决定之前，AC-029-10 与「Owner 1.6.0 真实 Package 消费」门槛保持 **NOT_REPRODUCED / NOT_RUN**，不得按既有文档写成 PASS。
 
-**修复跟踪（2026-12-01）**：CA-SL 1.6.0 §5.3 / §6.2 明确要求每个调用点的 `arguments` 参数名/数量/类型匹配目标 Callable Input Schema，因此上述第 1 项是唯一符合冻结规范的修法（不是语义变更）。已提交独立修复 [Compiler #67](https://github.com/odango-chan/ca-skill-compiler/pull/67)：派生 Procedure 用 `Contract.contexts` + `inputs` 绑定真实 Owner input Schema 的 required 属性，并用 pinned 资产复测 `TestRealOwner16Binding` PASS（22/22 binding、44 Schema exports、Verify 通过）；同时补上 integration workflow 的 `tests/**` 路径过滤器。该 PR 待独立复评；合入后本节的 NOT_REPRODUCED 可恢复为「本地 PASS（TEST_FIXTURE_ONLY 派生）」，CI Owner 步骤仍为 NOT_RUN（无 token）。
+**修复跟踪（2026-12-01）**：CA-SL 1.6.0 §5.3 / §6.2 明确要求每个调用点的 `arguments` 参数名/数量/类型匹配目标 Callable Input Schema，因此上述第 1 项是唯一符合冻结规范的修法（不是语义变更）。已提交独立修复 [Compiler #67](https://github.com/odango-chan/ca-skill-compiler/pull/67)：派生 Procedure 用 `Contract.contexts` + `inputs` 绑定真实 Owner input Schema 的 required 属性，并用 pinned 资产复测 `TestRealOwner16Binding` PASS（22/22 binding、44 Schema exports、Verify 通过）；同时补上 integration workflow 的 `tests/**` 路径过滤器。该 PR 已于第九轮独立复评通过并合并（Review 6127560746，merge 6c315b3）；合并后的本机真实资产复测为 PASS（22/22 Capability binding、44 Schema exports、Verify 通过、无 digest），本节 NOT_REPRODUCED 相应更正为「本地 PASS（TEST_FIXTURE_ONLY 派生）」，CI Owner 步骤仍为 NOT_RUN（无 token，不得写成 CI PASS）。
+
+## 5.11 第九轮：五 PR 串行合并与独立复评记录（2026-12-01）
+
+| PR | 内容 | 结论 | 复评留痕 | 合并 |
+|---|---|---|---|---|
+| #67 | 真实 Owner 门禁 required Callable inputs 绑定修复（test-only） | APPROVE_FOR_MERGE，0 P1 | Review `6127560746` | `6c315b3` |
+| #69 | 真实 Provider 2.0.0-rc.1 candidate 的 `/2` 消费测试（test-only） | APPROVE_FOR_MERGE，0 P1 | Review `6127561086` | `8c71882` |
+| #65 | Script Registry 输入绑定 + Predicate Evidence guarantee 归属 | 联合复评 PAIR_APPROVED_FOR_SERIAL_MERGE，0 P1 | Review `6127596037`（联合） | `fe0aeb1` |
+| #66 | 外部 OAS3 requestSchema 根别名 + 07d CEL 输入类型推导 | 同上（先 #65 后 #66） | 同上 + rebase 复审评论（head `8f9dc25`） | `0ddfc8b` |
+| #68 | Publisher v1alpha1 → `/2` 迁移差异文档（仅文档） | APPROVE_FOR_MERGE（明确非 Publisher 实现） | Review `6127596406` + rebase 复审 | `0edefe7` |
+
+- 合并顺序为串行：#67 → #69 → #65 → #66 → #68；#66/#68 在合并前 rebase，冲突按协调语义解决（外部 OAS3 link 进入 `Link()`、`validationScope` 单点合并、HANDOFF 文档 union）。
+- **P2 待整改项（非阻断）**：(1) #66 的 CI 证据表已在本节 §1.2 补齐；(2) validationScope 语境已按合并树更新（见 §3 AC-013-02）；(3) #66 §5.10 Owner 门禁状态已由本轮更新为 PASS（本机真实资产）；(4) `contracts/2` 的 `scripts[]`/`evidenceGuarantees[]` 等 additive candidate 仍需独立冻结评审。
+- 未升级任何 AC 为 PASS：AC-013-03 仍候选、AC-013-04/06 仍 PARTIAL、AC-013-07 仍 BLOCKED、AC-013-05 仍 BLOCKED；发布授权与 Compiler 3.0.0 Tag/Release 仍未发生。
 
 ## 6. 明确不声称
 
@@ -390,3 +421,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | `ceb681b` | §3 | AC-013-02 行同步 PR #65 状态：Script Registry 输入绑定与 Predicate Evidence guarantee 归属已实现、待独立复评；明确本分支基于 main 未包含该实现，`notValidated` 在 #65 合并后需移入 validatedPasses | 避免复评把"本分支未包含"误读为"实现仍不存在"，同时不把 #65 的实现写成已合并或 AC PASS |
 | 2026-12-01 | `23bf335` | §3、§5、§5.10 | 新增 §5.10 Owner 1.6.0 门禁复现性审计：pinned 资产下 `tests/owner` 在 main/#65/#66/合并树上均 FAIL（`arguments: {}` vs required Callable inputs）；AC-029-10 与 Owner 门槛改为 NOT_REPRODUCED，待复评决定修正 fixture 或参数语义 | 既有文档"本地 PASS"不可复现，且 CI Owner 门禁 NOT_RUN 掩盖了该缺口；必须如实记录而不是继续沿用旧 PASS |
 | 2026-12-01 | `bfe3407` | §5.10 | 补记修复跟踪：CA-SL 1.6.0 §5.3/§6.2 已明确 arguments 必须匹配目标 Callable Input Schema，故修正 fixture 是唯一符合冻结规范的修法；独立修复 PR #67 已在 pinned 资产下复测 PASS，待复评合入后恢复"本地 PASS"表述 | 修复已存在时必须让证据文档指向它，避免复评误以为缺口仍待决定方案 |
+| 2026-12-01 | 第九轮（合并后） | DeepSeek Harness（lead） | 文档头、§1、§1.2、§3、§4、§5、§5.11、修订记录 | 记录 #67/#69/#65/#66/#68 串行合并（main `0edefe7`）、独立复评留痕与 0 P1 结论、合并后本机真实 Owner/Provider 门禁 PASS、三 workflow CI success；AC-029-10 由 NOT_REPRODUCED 更正为本机真实资产 PASS（CI NOT_RUN）；AC 状态不升级，发布未授权 | 关闭联合复评的 3 个 P2 文档项并固定合并证据时点；防止把合并/CI 写成 AC PASS | Compiler #65/#66/#67/#68/#69；Issue #62；§1.2 |
