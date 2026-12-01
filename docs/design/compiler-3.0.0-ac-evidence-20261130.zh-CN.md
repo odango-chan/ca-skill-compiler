@@ -131,7 +131,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | AC-013-07 | **BLOCKED / NOT_RUN（正式 Source Bundle 未发布）**；实现切片见 §5.9 | 外部 OAS3 在本地 G.4 路径显式 fail-closed；跨文件 fragment 仅在声明文件与 pinned 闭包内解析；本轮新增别名导入、OAS 3.0 keyword 闭包校验、**07d CEL 输入类型推导**、07f 失败隔离、07h optional enum fixture、07i 开放对象、07j Artifact dialect closure 与 Runtime 侧 pinned 恢复 | SR-031 Source Bundle 未发布；07a/07b/07g 正式 dependency kind / wire / Golden 未冻结 |
 | AC-029-03/06/07 | PASS（实施范围） | 双向一对一 + orphan Callable 拒绝；每个 Procedure 使用点阶段校验；多 Skill 同 package 的 Callable/Schema exports 合并而非 first-wins | — |
 | AC-029-05 | BLOCKED | 仅 TEST_FIXTURE_ONLY 算法验证 | Provider 2.0.0 / Codec READ |
-| AC-029-10 | PASS（真实 Owner，TEST_FIXTURE_ONLY 派生） | `tests/owner`：22/22 binding、44 Schema exports、Verify 通过 | 正式 Publisher Interface Package 未发布 |
+| AC-029-10 | **NOT_REPRODUCED（2026-12-01 复现审计；原记 PASS 不可复现，见 §5.10）** | `tests/owner`：原记 22/22 binding、44 Schema exports、Verify 通过，但当前 `main@f14ab48` + pinned Owner 资产下该测试 FAIL（`INPUT_TYPE_MISMATCH: required Callable Input Schema argument is missing`）；正式 Publisher Interface Package 未发布 | Owner 门禁在 CI 为 NOT_RUN；待决定修正 fixture 还是调整参数语义后重新取证 |
 
 ## 4. Golden 与互操作证据
 
@@ -145,7 +145,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 - 第四轮语义（代码 Head `2cded34`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS（新增 `tests/runtime`）；`GOWORK=off go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无未格式化文件。新增用例：`TestSourcePathPresenceIsRequired`（4 子例）、`TestSourcePathHonoursOAS3Nullable`、`TestExplicitNullOnlyForNullableTarget`、`TestSourcePathUsesSourceSchemaIndex`、`TestProducerOutputUsesSourceSchemaIndex`、`TestProducerSkippedByPreconditionRouteIsUnavailable`、`TestProducerSkippedByOperationFailureIsUnavailable`、`TestProducerSkippedByOperationRouteIsUnavailable`、`TestProducerOnEveryNormalPathIsAvailable`、`TestSameNodeLaterStageCanUseEarlierProducer`、`TestPredicateLocalSchemaRequiresG4Validation`（4 子例）、`TestPredicateEvidenceShape`（5 子例）、`TestJSONPointerIsStrictRFC6901`、`TestContextExportPointerRejectsNonCanonicalForms`、`TestCrossFileRefFragmentMustBeJSONPointer`、`TestRuntimeRecoversContextFromPinnedExport`、`TestRuntimeRejectsArtifactThatDisagreesWithPinnedExport`（3 子例 + missing snapshot）。
 - 第六轮语义（代码 Head `aa21ce3`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无输出。新增用例：`TestRuntimeRejectsDuplicatePinnedSnapshotAlias`（两种顺序）、`TestRuntimeRejectsDuplicateContextBinding`（3 子例）、`TestRuntimeRejectsDuplicateDependencyClosure`。CI run 46554190255 / 46554190051 / 46554190227 已执行同一全量测试。
 - 第五轮语义（代码 Head `302d914`，本地实跑）：`GOWORK=off go test ./... -count=1` 全部包 PASS；`go vet ./internal/... ./cmd/... ./tests/...` 退出 0；`gofmt -l` 无输出。新增用例：`TestSourcePathRejectsNullableAncestor`（G.4 / OAS3 两子例）、`TestInputsDerivedPathRejectsNullableAncestor`、`TestInputsDerivedPathResolves`、`TestRuntimeRejectsVersionOrPublisherDrift`、`TestRuntimeRecoversSameContextNamePerSkill`、`TestRuntimeRejectsDuplicateContextInsideSkill`。CI run 46550861725 / 46550861886 / 46550861735 已执行同一全量测试。
-- 真实 Owner：`tests/owner` 本地 PASS（真实解包目录）；CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
+- 真实 Owner：原记录为 `tests/owner` 本地 PASS（真实解包目录）；**2026-12-01 复现审计未能复现**（见 §5.10）。CI 未配置 `OWNER_RELEASE_TOKEN`，官方 Owner 私有资产不可匿名获取 → CI 记为 **NOT_RUN**（不可写成 PASS）。
 
 ## 5. 发布门槛清单（当前）
 
@@ -153,7 +153,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 |---|---|
 | `/2` DTO/Manifest 正式冻结 | 候选；待独立复评 |
 | CA-SL 1.6.0 正式语义消费 | PASS（语言本地范围；nullable 已完成，OAS3 子例归 AC-013-07） |
-| Owner 1.6.0 真实 Package 消费 | 本地 PASS（TEST_FIXTURE_ONLY 派生 Interface Package）；CI NOT_RUN（私有仓库无凭据） |
+| Owner 1.6.0 真实 Package 消费 | **NOT_REPRODUCED（2026-12-01 复现审计，见 §5.10）**；CI NOT_RUN（私有仓库无凭据） |
 | Provider 2.0.0 真实 Package 消费 | BLOCKED |
 | 24 项 Golden 实际执行 | CI PASS（run 46380508488）：官方资产 + 摘要校验 + 逐字节溯源 + 12 项 Compiler 执行，其余 12 项 Host/Blocked 如实标注 |
 | Go/Python 互操作 | CI PASS（run 46380508488，CPython 3.14.6 / protobuf 7.36.2）；nullable 三态 9/9 + optional array 三态 6/6 |
@@ -309,6 +309,28 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 3. 别名 `<alias>::<exportId>` 拼写在 CA-SL 1.6.0 §12.1 中留给 Compiler Owner，需独立复评确认后才能称为冻结。
 4. 07d 的边界：可满足分支判定按"所有分支均视为可满足"处理；`additionalProperties` 开放对象不暴露未声明字段；递归 OAS3 Schema 一律 fail-closed。这些边界需独立复评确认。
 
+## 5.10 Owner 1.6.0 门禁复现性审计（2026-12-01，发现项）
+
+本轮在复现 Compiler 3.0.0 official input gates 时，对 `tests/owner`（AC-029-10 / Owner 1.6.0 真实 Package 消费）做了独立复现，结果与既有文档不一致，单独记录如下。
+
+**复现方法**
+
+- 使用与 workflow 完全一致的 pinned 资产：`env-openamsm` Release `owner-mas-1.6.0`，zip SHA256 = `a4d5272b8a71ca673293eb837834d588465cb5b6a7e8279da5f4f2a68a99d027`（与 `.github/workflows/compiler-3.0.0-official-inputs.yml` 一致，本地校验通过）。
+- 全新解压到临时目录，`OWNER_MAS_PACKAGE=<unzip dir> GOWORK=off go test ./tests/owner -count=1 -v`。
+- 分别在 `main@f14ab48`、`#65` 分支、`#66` 分支及两者合并预览分支上执行，结果一致。
+
+**结果**
+
+- 四个树上 `TestRealOwner16Binding` 全部 FAIL，诊断均为 `INPUT_TYPE_MISMATCH` / `required Callable Input Schema argument is missing`（如 `psi`、`ue_identity`、`dnn`、`sNssai` 等）。
+- 直接原因：测试在 `tests/owner/owner_binding_test.go:256` 构造派生 Procedure 时固定写入 `arguments: {}`，而真实 Owner Callable 的 Input Schema 在根上声明了 `required` 属性；PR #63 引入的参数绑定门禁（EC02 §10.4 `INPUT_TYPE_MISMATCH`）会拒绝缺失的必填参数。
+- 影响面：该门禁在 CI 因 `OWNER_RELEASE_TOKEN` 未配置而 **NOT_RUN**，所以从未被 CI 发现；本文此前记录的「`tests/owner` 本地 PASS（真实解包目录）」**在 current main + pinned 资产下不可复现**。此问题与本 PR（#66）及 #65 无关，`main` 上同样失败。
+
+**待独立复评决定（不自行改变语义）**
+
+1. 修正 `tests/owner` 派生 Procedure：为所有 required Callable input 提供满足类型的绑定来源（需要 typed SourcePath 或显式的测试专用输入），使真实 Owner 门禁重新可复现。
+2. 或重新评审「`arguments` 是否必须绑定 Callable Input Schema 的全部 required 属性」这条 #63 引入的语义（若允许 Host 运行期补齐，则应显式记录在 EC02 / Artifact 契约中）。
+3. 在决定之前，AC-029-10 与「Owner 1.6.0 真实 Package 消费」门槛保持 **NOT_REPRODUCED / NOT_RUN**，不得按既有文档写成 PASS。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
@@ -364,3 +386,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | `7cc4a89` | §2.1 | 新增 EC02 §10 一致性审计表：逐条对照 link 算法、诊断、Artifact 字段、失败行为与不变量，并补齐唯一缺失单测的 `CAPABILITY_AMBIGUOUS` | 为独立复评提供中央设计到实现的逐条映射，避免"CI PASS 即设计一致"的误读 |
 | 2026-12-01 | `043475f` | §5.9 | 新增 `FuzzExternalOAS3WhenTyping` 模糊测试：45s / 30,851 execs 无 crash，覆盖随机 Schema bytes 与 when 表达式下的无 panic、无部分 Artifact 与字节确定性 | 07d 类型推导接收不可信 pinned Schema 字节，需证明畸形输入只 fail-closed 而不崩溃 |
 | 2026-12-01 | `ceb681b` | §3 | AC-013-02 行同步 PR #65 状态：Script Registry 输入绑定与 Predicate Evidence guarantee 归属已实现、待独立复评；明确本分支基于 main 未包含该实现，`notValidated` 在 #65 合并后需移入 validatedPasses | 避免复评把"本分支未包含"误读为"实现仍不存在"，同时不把 #65 的实现写成已合并或 AC PASS |
+| 2026-12-01 | `23bf335` | §3、§5、§5.10 | 新增 §5.10 Owner 1.6.0 门禁复现性审计：pinned 资产下 `tests/owner` 在 main/#65/#66/合并树上均 FAIL（`arguments: {}` vs required Callable inputs）；AC-029-10 与 Owner 门槛改为 NOT_REPRODUCED，待复评决定修正 fixture 或参数语义 | 既有文档"本地 PASS"不可复现，且 CI Owner 门禁 NOT_RUN 掩盖了该缺口；必须如实记录而不是继续沿用旧 PASS |
