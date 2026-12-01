@@ -26,12 +26,17 @@ type LocalSchema struct {
 	Source string // "root" or "$ref"
 }
 
-// RequestSchemaClosure is the validated local G.4 closure for one Skill.
+// RequestSchemaClosure is the validated requestSchema root for one Skill. It is
+// either a local G.4 closure or an external OpenAPI 3.0 root alias. An external
+// closure has no local Root/Resources and carries the exact export reference;
+// LinkCapabilities resolves it against the pinned dependency snapshot.
 type RequestSchemaClosure struct {
 	SkillName string
 	SourceRef string
+	Dialect   string // "g4" or "openapi-3.0"
 	Root      *LocalSchema
 	Resources []*LocalSchema // sorted, excludes the root
+	External  *ExternalRequestSchema
 }
 
 var g4Annotations = map[string]bool{
@@ -96,10 +101,12 @@ func ValidateLocalRequestSchema(skillName, sourceRef string, files map[string][]
 		}}
 	}
 	if isExternalOAS3Alias(root) {
+		// A pure OAS3 root alias is parsed and linked separately; the local G.4
+		// validator must not misclassify it as a local Schema.
 		return nil, []Diagnostic{{
 			Severity: "error", Phase: "C_STATIC", Code: "SCHEMA_INVALID",
 			Path: entryPath, Line: root.Line, Column: root.Column,
-			Message: "external OpenAPI 3.0 reference alias is not consumable until the SR-031 Source Bundle is published; AC-013-07 remains BLOCKED",
+			Message: "external OpenAPI 3.0 requestSchema root must be handled by the external Schema link pass",
 		}}
 	}
 
@@ -117,7 +124,7 @@ func ValidateLocalRequestSchema(skillName, sourceRef string, files map[string][]
 	validator.visited[entryPath] = true
 	validator.validateNode(entryPath, root, true, &diagnostics)
 
-	closure := &RequestSchemaClosure{SkillName: skillName, SourceRef: sourceRef, Root: rootSchema}
+	closure := &RequestSchemaClosure{SkillName: skillName, SourceRef: sourceRef, Dialect: "g4", Root: rootSchema}
 	for _, resource := range validator.order {
 		if resource.Path != entryPath {
 			closure.Resources = append(closure.Resources, resource)

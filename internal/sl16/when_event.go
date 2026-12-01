@@ -34,10 +34,11 @@ const (
 	CheckedExprTypeURL = "type.googleapis.com/cel.expr.CheckedExpr"
 )
 
-// WhenProgram is one compiled event-only when expression.
+// WhenProgram is one compiled when expression.
 type WhenProgram struct {
 	SourcePath      string
 	Expression      string
+	InputReferenced bool
 	CheckedExpr     *anypb.Any
 	DescriptorSet   *descriptorpb.FileDescriptorSet
 	CheckedExprWire []byte

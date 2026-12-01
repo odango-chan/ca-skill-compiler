@@ -67,8 +67,12 @@ type LinkResult struct {
 }
 
 // Link resolves every Procedure Capability use, every Contract.contexts entry,
-// every Predicate Evidence guarantee and every referenced Script to its exact
-// dependency / package / local registry target.
+// every Predicate Evidence guarantee, every referenced Script and an external
+// OpenAPI 3.0 requestSchema root to its exact dependency / package / local
+// registry target. Capability binding emission is unique per Capability id, but
+// every Procedure use is still stage checked: an operation and an observation
+// that name the same Capability may never hide a phase conflict behind the first
+// successful use.
 func Link(skill *CheckedSkill, snapshots []Snapshot) (LinkResult, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	result := LinkResult{}
@@ -77,6 +81,11 @@ func Link(skill *CheckedSkill, snapshots []Snapshot) (LinkResult, []Diagnostic) 
 	}
 	resolved, resolveDiagnostics := resolveSnapshots(skill, snapshots)
 	diagnostics = append(diagnostics, resolveDiagnostics...)
+	externalBinding, externalClosures, externalDiagnostics := linkExternalRequestSchema(skill, resolved)
+	diagnostics = append(diagnostics, externalDiagnostics...)
+	if externalBinding != nil {
+		skill.ExternalRequestSchema = externalBinding
+	}
 
 	uses := []capabilityUse{}
 	if skill.Procedure != nil {
@@ -131,17 +140,20 @@ func Link(skill *CheckedSkill, snapshots []Snapshot) (LinkResult, []Diagnostic) 
 	if !hasError(diagnostics) {
 		diagnostics = append(diagnostics, validateProcedureArguments(skill, resolved, bindings, contexts)...)
 	}
+	closure := closureProjection(resolved, usedCallables, usedSchemas, usedGuarantees)
+	closure = append(closure, externalClosures...)
 	result = LinkResult{
 		Capabilities: bindings,
 		Contexts:     contexts,
 		Evidence:     evidence,
-		Closure:      closureProjection(resolved, usedCallables, usedSchemas, usedGuarantees),
+		Closure:      closure,
 	}
 	return result, sortedDiagnostics(diagnostics)
 }
 
 // LinkCapabilities keeps the narrower historical projection used by focused
-// tests; Build uses Link so Evidence and Script facts never diverge.
+// tests; Build uses Link so Evidence, Script and external requestSchema facts
+// never diverge.
 func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []ContextBinding, []PackageClosure, []Diagnostic) {
 	result, diagnostics := Link(skill, snapshots)
 	return result.Capabilities, result.Contexts, result.Closure, diagnostics
@@ -161,6 +173,27 @@ func resolveSnapshots(skill *CheckedSkill, snapshots []Snapshot) ([]resolvedSnap
 	diagnostics := []Diagnostic{}
 	byAlias := map[string]Snapshot{}
 	for _, snapshot := range snapshots {
+		if existing, ok := byAlias[snapshot.Alias]; ok {
+			// Last-one-wins would let a caller swap the pinned bytes behind the
+			// same alias, so a duplicate alias fails the Build closed. The
+			// Runtime recovery entry already applies the same rule.
+			if existing.StablePackageID != snapshot.StablePackageID ||
+				existing.Version != snapshot.Version ||
+				existing.Publisher != snapshot.Publisher {
+				diagnostics = append(diagnostics, Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+					Path:    skill.Contract.Path,
+					Message: "the same dependency alias resolved to two different immutable snapshots: " + snapshot.Alias,
+				})
+				continue
+			}
+			diagnostics = append(diagnostics, Diagnostic{
+				Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_ID_MISMATCH",
+				Path:    skill.Contract.Path,
+				Message: "the same dependency alias was resolved more than once: " + snapshot.Alias,
+			})
+			continue
+		}
 		byAlias[snapshot.Alias] = snapshot
 	}
 	resolved := []resolvedSnapshot{}
