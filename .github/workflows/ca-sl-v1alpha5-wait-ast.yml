@@ -162,5 +162,26 @@ jobs:
           path: artifact-handoff
           if-no-files-found: error
 
+      # Drift guard: the fixture consumed by the Runtime consumer gate must be
+      # byte-identical to what this pinned Compiler + pinned producers emit.
+      - name: Checkout pinned Runtime handoff fixture
+        uses: actions/checkout@v4
+        with:
+          repository: odango-chan/ca-runtime
+          ref: 960eba9f0e84dc7321fb5d6eb1e671f55221c75c
+          path: .ca-runtime
+          fetch-depth: 1
+
+      - name: Verify the Runtime handoff fixture matches this artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=".ca-runtime/internal/deployment/compilerartifact/testdata/compiler-artifact-handoff"
+          diff -r artifact-handoff/artifact "$fixture/artifact"
+          diff -u artifact-handoff/provenance.json "$fixture/provenance.json"
+          diff -r .publisher-package/interface "$fixture/snapshots/provider"
+          diff -r .sr031-package "$fixture/snapshots/tgpp-common"
+          echo "RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT"
+
       - name: Diff check
         run: git diff --check
