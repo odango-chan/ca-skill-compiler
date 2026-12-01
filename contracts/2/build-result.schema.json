@@ -236,6 +236,37 @@
           "items": {
             "$ref": "#/$defs/schemaExportRef"
           }
+        },
+        "evidenceGuaranteeExports": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/evidenceGuaranteeExportRef"
+          }
+        }
+      }
+    },
+    "evidenceGuaranteeExportRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner",
+        "sourcePath"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "sourcePath": {
+          "$ref": "#/$defs/posixPath"
         }
       }
     },
@@ -258,7 +289,9 @@
             "request-schema-g4-root",
             "request-schema-g4-resource",
             "when-checked-expr",
-            "when-descriptor-set"
+            "when-descriptor-set",
+            "script-source",
+            "script-schema"
           ]
         }
       }

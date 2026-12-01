@@ -38,13 +38,14 @@ type CapabilityBinding struct {
 
 // PackageClosure is one resolved dependency in the closure projection.
 type PackageClosure struct {
-	Alias           string
-	StablePackageID string
-	Version         string
-	Publisher       api2.Publisher
-	CallableExports []api2.CallableExportRef
-	SchemaExports   []api2.SchemaExportRef
-	SchemaOnly      bool
+	Alias                    string
+	StablePackageID          string
+	Version                  string
+	Publisher                api2.Publisher
+	CallableExports          []api2.CallableExportRef
+	SchemaExports            []api2.SchemaExportRef
+	EvidenceGuaranteeExports []api2.EvidenceGuaranteeExportRef
+	SchemaOnly               bool
 }
 
 type resolvedSnapshot struct {
@@ -57,15 +58,22 @@ type capabilityUse struct {
 	kind string
 }
 
-// LinkCapabilities resolves every Procedure Capability use to one Callable and
-// every Contract.contexts entry to one exact Schema export. Capability binding
-// emission is unique per Capability id, but every Procedure use is still stage
-// checked: an operation and an observation that name the same Capability may
-// never hide a phase conflict behind the first successful use.
-func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []ContextBinding, []PackageClosure, []Diagnostic) {
+// LinkResult is the complete static Link output for one Skill.
+type LinkResult struct {
+	Capabilities []CapabilityBinding
+	Contexts     []ContextBinding
+	Evidence     []EvidenceGuaranteeBinding
+	Closure      []PackageClosure
+}
+
+// Link resolves every Procedure Capability use, every Contract.contexts entry,
+// every Predicate Evidence guarantee and every referenced Script to its exact
+// dependency / package / local registry target.
+func Link(skill *CheckedSkill, snapshots []Snapshot) (LinkResult, []Diagnostic) {
 	diagnostics := []Diagnostic{}
+	result := LinkResult{}
 	if skill == nil || skill.Contract == nil {
-		return nil, nil, nil, diagnostics
+		return result, diagnostics
 	}
 	resolved, resolveDiagnostics := resolveSnapshots(skill, snapshots)
 	diagnostics = append(diagnostics, resolveDiagnostics...)
@@ -87,6 +95,7 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 	emitted := map[string]bool{}
 	usedCallables := map[string]map[string]bool{}
 	usedSchemas := map[string]map[string]bool{}
+	usedGuarantees := map[string]map[string]bool{}
 	for _, use := range uses {
 		binding, problem, ok := resolveCapability(use, resolved, skill.Contract.Path)
 		if problem != nil {
@@ -111,13 +120,31 @@ func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBi
 			markUsed(usedSchemas, dependencyID, schemaID)
 		}
 	}
+	evidence, evidenceDiagnostics := linkPredicateEvidence(skill, resolved)
+	diagnostics = append(diagnostics, evidenceDiagnostics...)
+	for _, binding := range evidence {
+		markUsed(usedGuarantees, binding.DependencyID, binding.ExportID)
+	}
 	// Argument and Predicate-signature semantics need the linked Callable
-	// Input/Output Schemas and the resolved Context bindings, so they run here
-	// rather than in the package-independent Check pass.
+	// Input/Output Schemas, the resolved Context bindings and the local Script
+	// registry, so they run here rather than in the package-independent Check pass.
 	if !hasError(diagnostics) {
 		diagnostics = append(diagnostics, validateProcedureArguments(skill, resolved, bindings, contexts)...)
 	}
-	return bindings, contexts, closureProjection(resolved, usedCallables, usedSchemas), sortedDiagnostics(diagnostics)
+	result = LinkResult{
+		Capabilities: bindings,
+		Contexts:     contexts,
+		Evidence:     evidence,
+		Closure:      closureProjection(resolved, usedCallables, usedSchemas, usedGuarantees),
+	}
+	return result, sortedDiagnostics(diagnostics)
+}
+
+// LinkCapabilities keeps the narrower historical projection used by focused
+// tests; Build uses Link so Evidence and Script facts never diverge.
+func LinkCapabilities(skill *CheckedSkill, snapshots []Snapshot) ([]CapabilityBinding, []ContextBinding, []PackageClosure, []Diagnostic) {
+	result, diagnostics := Link(skill, snapshots)
+	return result.Capabilities, result.Contexts, result.Closure, diagnostics
 }
 
 func markUsed(set map[string]map[string]bool, dependencyID, id string) {
@@ -391,19 +418,21 @@ func resolveCapability(use capabilityUse, resolved []resolvedSnapshot, contractP
 // referenced by a checked Capability binding or Context. Runtime builds its
 // Callable allowlist and Schema closure from this projection, so an unused
 // declared package or an unbound Callable export must not leak into it.
-func closureProjection(resolved []resolvedSnapshot, usedCallables, usedSchemas map[string]map[string]bool) []PackageClosure {
+func closureProjection(resolved []resolvedSnapshot, usedCallables, usedSchemas, usedGuarantees map[string]map[string]bool) []PackageClosure {
 	closure := make([]PackageClosure, 0, len(resolved))
 	for _, candidate := range resolved {
 		alias := candidate.snapshot.Alias
 		callables := usedCallables[alias]
 		schemas := usedSchemas[alias]
-		if len(callables) == 0 && len(schemas) == 0 {
+		guarantees := usedGuarantees[alias]
+		if len(callables) == 0 && len(schemas) == 0 && len(guarantees) == 0 {
 			continue
 		}
 		entry := PackageClosure{
 			Alias: alias, StablePackageID: candidate.snapshot.StablePackageID,
 			Version: candidate.snapshot.Version, Publisher: candidate.snapshot.Publisher,
 			CallableExports: []api2.CallableExportRef{}, SchemaExports: []api2.SchemaExportRef{},
+			EvidenceGuaranteeExports: []api2.EvidenceGuaranteeExportRef{},
 		}
 		for _, export := range candidate.manifest.Exports {
 			switch export.Kind {
@@ -417,6 +446,13 @@ func closureProjection(resolved []resolvedSnapshot, usedCallables, usedSchemas m
 					continue
 				}
 				entry.SchemaExports = append(entry.SchemaExports, api2.SchemaExportRef{ID: export.ID, Dialect: export.Dialect})
+			case "evidenceGuarantee":
+				if !guarantees[export.ID] {
+					continue
+				}
+				entry.EvidenceGuaranteeExports = append(entry.EvidenceGuaranteeExports, api2.EvidenceGuaranteeExportRef{
+					ID: export.ID, Owner: export.Owner, SourcePath: export.Path,
+				})
 			}
 		}
 		entry.SchemaOnly = len(entry.CallableExports) == 0

@@ -53,6 +53,7 @@ type argumentContext struct {
 	procedure *Procedure
 	bindings  map[string]CapabilityBinding
 	contexts  map[string]ContextBinding
+	scripts   map[string]*Script
 	resolved  map[string]resolvedSnapshot
 	indexes   map[string]*snapshotSchemaIndex
 	inputs    map[string]Input
@@ -78,6 +79,7 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 	context := &argumentContext{
 		skill: skill, procedure: skill.Procedure,
 		bindings: map[string]CapabilityBinding{}, contexts: map[string]ContextBinding{},
+		scripts:  map[string]*Script{},
 		resolved: map[string]resolvedSnapshot{}, indexes: map[string]*snapshotSchemaIndex{},
 		inputs: map[string]Input{}, defs: map[string]*PredicateDef{},
 		local: map[string]*localSchemaEntry{},
@@ -94,6 +96,9 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 	for _, input := range skill.Procedure.Inputs {
 		context.inputs[input.Name] = input
 	}
+	for _, script := range skill.ReferencedScripts {
+		context.scripts[script.ID] = script
+	}
 	if skill.Predicates != nil {
 		for _, definition := range skill.Predicates.Definitions {
 			context.defs[definition.ID] = definition
@@ -104,6 +109,9 @@ func validateProcedureArguments(skill *CheckedSkill, resolved []resolvedSnapshot
 	for _, node := range skill.Procedure.Nodes {
 		if node.Operation != nil && node.Operation.Capability != "" {
 			diagnostics = append(diagnostics, context.validateNamedArguments(node, "operation", node.Operation.Capability, node.Operation.Arguments, node.Operation.Ref)...)
+		}
+		if node.Operation != nil && node.Operation.Script != "" {
+			diagnostics = append(diagnostics, context.validateScriptArguments(node, node.Operation.Script, node.Operation.Arguments, node.Operation.Ref)...)
 		}
 		if node.Observation != nil && node.Observation.Capability != "" {
 			diagnostics = append(diagnostics, context.validateNamedArguments(node, "observation", node.Observation.Capability, node.Observation.Arguments, node.Observation.Ref)...)
@@ -128,13 +136,47 @@ func (c *argumentContext) validateNamedArguments(node *ProcedureNode, stage, cap
 	if problem != "" {
 		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "Callable Input Schema is not resolvable: "+problem)}
 	}
-	inputNode, _, problem := derefSchemaNode(index, root, exportPath, exportPath)
+	return c.validateArgumentsAgainstInput(node, stage, capability, root, index, exportPath, arguments, ref)
+}
+
+// validateScriptArguments binds one transform Script operation's named
+// arguments to the registry inputSchema. The Schema was already validated as a
+// local G.4 closure in Check; this pass only resolves values and types.
+func (c *argumentContext) validateScriptArguments(node *ProcedureNode, scriptID string, arguments *yaml.Node, ref Ref) []Diagnostic {
+	script, ok := c.scripts[scriptID]
+	if !ok || script.InputClosure == nil || script.InputClosure.Root == nil {
+		// The Script reference pass already reported the unresolved or invalid
+		// registry entry.
+		return nil
+	}
+	closure := script.InputClosure
+	allowed := map[string]bool{closure.Root.Path: true}
+	for _, resource := range closure.Resources {
+		allowed[resource.Path] = true
+	}
+	index := newSnapshotSchemaIndex(Snapshot{Files: c.skill.Files}, nil, allowed)
+	root, problem := index.exportedRoot(closure.Root.Path, "")
 	if problem != "" {
-		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "Callable Input Schema cannot be typed: "+problem)}
+		return []Diagnostic{argumentDiagnostic("SCRIPT_CONTRACT_INVALID", c.procedure.Path, ref.Node,
+			"Script "+scriptID+" inputSchema cannot be resolved: "+problem)}
+	}
+	diagnostics := c.validateArgumentsAgainstInput(node, "operation", "Script "+scriptID, root, index, closure.Root.Path, arguments, ref)
+	for position := range diagnostics {
+		if diagnostics[position].Code == "INPUT_TYPE_MISMATCH" || diagnostics[position].Code == "INPUT_NULLABILITY_MISMATCH" {
+			diagnostics[position].Code = "SCRIPT_CONTRACT_INVALID"
+		}
+	}
+	return diagnostics
+}
+
+func (c *argumentContext) validateArgumentsAgainstInput(node *ProcedureNode, stage, label string, root *yaml.Node, index *snapshotSchemaIndex, rootPath string, arguments *yaml.Node, ref Ref) []Diagnostic {
+	inputNode, _, problem := derefSchemaNode(index, root, rootPath, rootPath)
+	if problem != "" {
+		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, label+" Input Schema cannot be typed: "+problem)}
 	}
 	typeName, _, ok := schemaNodeType(inputNode)
 	if !ok || typeName != "object" {
-		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "Callable Input Schema root must be an object: "+capability)}
+		return []Diagnostic{argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, label+" Input Schema root must be an object")}
 	}
 
 	properties := child(inputNode, "properties")
@@ -156,16 +198,16 @@ func (c *argumentContext) validateNamedArguments(node *ProcedureNode, stage, cap
 			seen[name] = true
 			property := child(properties, name)
 			if property == nil {
-				diagnostics = append(diagnostics, argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, entry[0], "argument is not declared by the Callable Input Schema: "+name))
+				diagnostics = append(diagnostics, argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, entry[0], "argument is not declared by the Input Schema: "+name))
 				continue
 			}
-			target := argumentTarget{schema: property, index: index, path: exportPath}
+			target := argumentTarget{schema: property, index: index, path: rootPath}
 			diagnostics = append(diagnostics, c.validateValue(consumer, entry[1], target)...)
 		}
 	}
 	for _, name := range required {
 		if !seen[name] {
-			diagnostics = append(diagnostics, argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "required Callable Input Schema argument is missing: "+name))
+			diagnostics = append(diagnostics, argumentDiagnostic("INPUT_TYPE_MISMATCH", c.procedure.Path, ref.Node, "required Input Schema argument is missing: "+name))
 		}
 	}
 	return diagnostics

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/gowebpki/jcs"
 	"github.com/odango-chan/ca-skill-compiler/internal/api2"
@@ -57,14 +58,14 @@ func buildOnce(request api2.BuildRequest) (map[string][]byte, api2.BuildResult) 
 		if len(request.Targets) > 0 && !containsString(request.Targets, checked.Name) {
 			continue
 		}
-		bindings, contexts, closure, linkDiagnostics := LinkCapabilities(checked, snapshots)
+		link, linkDiagnostics := Link(checked, snapshots)
 		if hasError(linkDiagnostics) {
 			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(linkDiagnostics)...)
 			return nil, failedResult(failure)
 		}
 		warnings = append(warnings, warningDiagnostics(convertDiagnostics(linkDiagnostics))...)
-		manifest.DependencyClosure = append(manifest.DependencyClosure, closureToDependencies(closure)...)
-		skillArtifact, skillFiles, skillDiagnostics := assembleSkill(checked, bindings, contexts)
+		manifest.DependencyClosure = append(manifest.DependencyClosure, closureToDependencies(link.Closure)...)
+		skillArtifact, skillFiles, skillDiagnostics := assembleSkill(checked, link.Capabilities, link.Contexts, link.Evidence)
 		if hasError(skillDiagnostics) {
 			failure := append(append([]api2.Diagnostic{}, warnings...), convertDiagnostics(skillDiagnostics)...)
 			return nil, failedResult(failure)
@@ -201,19 +202,21 @@ func defaultValidationScope() api2.ValidationScope {
 			"ca-sl-1.6.0.predicate-signature",
 			"ca-sl-1.6.0.predicate-local-schema",
 			"ca-sl-1.6.0.predicate-evidence",
+			"ca-sl-1.6.0.predicate-evidence-guarantee-link",
+			"ca-sl-1.6.0.script-registry",
+			"ca-sl-1.6.0.script-contract",
 		},
 		NotValidated: []string{
 			"runtime-selection",
 			"provider-package-consumption",
 			"production-qualification",
-			"script-registry-binding",
 			"dependency-schema-keyword-validation",
-			"predicate-evidence-guarantee-link",
+			"script-execution",
 		},
 	}
 }
 
-func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts []ContextBinding) (api2.SkillArtifact, map[string][]byte, []Diagnostic) {
+func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts []ContextBinding, evidence []EvidenceGuaranteeBinding) (api2.SkillArtifact, map[string][]byte, []Diagnostic) {
 	diagnostics := []Diagnostic{}
 	base := "skills/" + checked.Name + "/compiled/"
 	files := map[string][]byte{}
@@ -239,6 +242,23 @@ func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts
 	sort.SliceStable(artifact.ContextBindings, func(i, j int) bool {
 		return artifact.ContextBindings[i].Name < artifact.ContextBindings[j].Name
 	})
+	for _, binding := range evidence {
+		artifact.EvidenceGuarantees = append(artifact.EvidenceGuarantees, api2.EvidenceGuaranteeBinding{
+			PredicateID: binding.PredicateID, Parameter: binding.Parameter,
+			Guarantee: binding.Guarantee, DependencyID: binding.DependencyID,
+			StablePackageID: binding.StablePackageID, ExportID: binding.ExportID,
+			Owner: binding.Owner, SourcePath: binding.SourcePath,
+		})
+	}
+	scripts, scriptFiles, scriptDiagnostics := assembleScripts(checked)
+	if hasError(scriptDiagnostics) {
+		return artifact, nil, scriptDiagnostics
+	}
+	artifact.Scripts = scripts
+	for path, data := range scriptFiles {
+		files[path] = data
+		artifact.CompiledFiles = append(artifact.CompiledFiles, path)
+	}
 	if checked.Procedure != nil {
 		procedureBytes, err := procedureJSON(checked.Procedure)
 		if err != nil {
@@ -291,6 +311,99 @@ func assembleSkill(checked *CheckedSkill, bindings []CapabilityBinding, contexts
 	return artifact, files, diagnostics
 }
 
+// assembleScripts emits the exact source bytes of every referenced Script and
+// the canonical local G.4 files of its input/output Schema closure. Only
+// referenced Scripts enter the Runtime Artifact; the Registry may declare more
+// for the Host Script Execution surface. The Bundle keeps the original shared
+// resources, while the Artifact carries the executable file list and closure.
+func assembleScripts(checked *CheckedSkill) ([]api2.ScriptBinding, map[string][]byte, []Diagnostic) {
+	if checked == nil || len(checked.ReferencedScripts) == 0 {
+		return nil, nil, nil
+	}
+	base := "skills/" + checked.Name + "/compiled/"
+	files := map[string][]byte{}
+	schemaNodes := map[string]*yaml.Node{}
+	schemaPaths := map[string]bool{}
+	for _, script := range checked.ReferencedScripts {
+		for _, closure := range []*RequestSchemaClosure{script.InputClosure, script.OutputClosure} {
+			if closure == nil || closure.Root == nil {
+				continue
+			}
+			schemaNodes[closure.Root.Path] = closure.Root.Raw
+			schemaPaths[closure.Root.Path] = true
+			for _, resource := range closure.Resources {
+				schemaNodes[resource.Path] = resource.Raw
+				schemaPaths[resource.Path] = true
+			}
+		}
+	}
+	orderedSchemas := make([]string, 0, len(schemaPaths))
+	for path := range schemaPaths {
+		orderedSchemas = append(orderedSchemas, path)
+	}
+	sort.Strings(orderedSchemas)
+	schemaArtifact := map[string]string{}
+	for index, path := range orderedSchemas {
+		artifactPath := fmt.Sprintf("%sscripts/schemas/%d.json", base, index+1)
+		data, err := schemaNodeJSON(schemaNodes[path])
+		if err != nil {
+			return nil, nil, []Diagnostic{{Severity: "error", Phase: "C_STATIC", Code: "ARTIFACT_ASSEMBLY_INVALID", Path: path, Message: err.Error()}}
+		}
+		files[artifactPath] = data
+		schemaArtifact[path] = artifactPath
+	}
+	scripts := make([]api2.ScriptBinding, 0, len(checked.ReferencedScripts))
+	for _, script := range checked.ReferencedScripts {
+		sourcePath := "skills/" + checked.Name + "/" + script.File
+		source, ok := checked.Files[sourcePath]
+		if !ok {
+			return nil, nil, []Diagnostic{{Severity: "error", Phase: "C_STATIC", Code: "SCRIPT_CONTRACT_INVALID", Path: sourcePath, Message: "Script source is absent from the Skill Package"}}
+		}
+		artifactPath := base + "scripts/" + script.ID + ".py"
+		files[artifactPath] = source
+		binding := api2.ScriptBinding{
+			ScriptID: script.ID, Purpose: script.Purpose, Entrypoint: script.Entrypoint,
+			SourcePath: script.File, ArtifactPath: artifactPath,
+			InputSchema: scriptSchemaRef(script.InputSchema, script.InputClosure, schemaArtifact),
+		}
+		if script.OutputSchema != "" {
+			output := scriptSchemaRef(script.OutputSchema, script.OutputClosure, schemaArtifact)
+			binding.OutputSchema = &output
+		}
+		scripts = append(scripts, binding)
+	}
+	sort.SliceStable(scripts, func(i, j int) bool { return scripts[i].ScriptID < scripts[j].ScriptID })
+	return scripts, files, nil
+}
+
+func scriptSchemaRef(sourcePath string, closure *RequestSchemaClosure, artifactPaths map[string]string) api2.ScriptSchemaRef {
+	rootPath := sourcePath
+	ref := api2.ScriptSchemaRef{SourcePath: sourcePath, Resources: []api2.ScriptSchemaResource{}}
+	if closure != nil && closure.Root != nil {
+		rootPath = closure.Root.Path
+		ref.SchemaID = closure.Root.ID
+		resources := append([]*LocalSchema{}, closure.Resources...)
+		sort.SliceStable(resources, func(i, j int) bool { return resources[i].Path < resources[j].Path })
+		for _, resource := range resources {
+			ref.Resources = append(ref.Resources, api2.ScriptSchemaResource{
+				SourcePath: packageRelativePath(resource.Path), ArtifactPath: artifactPaths[resource.Path], SchemaID: resource.ID,
+			})
+		}
+	}
+	ref.ArtifactPath = artifactPaths[rootPath]
+	return ref
+}
+
+// packageRelativePath strips the `skills/<name>/` prefix from a normalized
+// source path so Script Schema source references stay Package-relative.
+func packageRelativePath(path string) string {
+	segments := strings.SplitN(path, "/", 3)
+	if len(segments) == 3 && segments[0] == "skills" {
+		return segments[2]
+	}
+	return path
+}
+
 func assembleRequestSchema(checked *CheckedSkill) (*api2.RequestSchemaMetadata, map[string][]byte, []Diagnostic) {
 	base := "skills/" + checked.Name + "/compiled/request-schema/"
 	resources := map[string][]byte{}
@@ -338,6 +451,21 @@ func checkedSourceFiles(checked *CheckedSkill) map[string]bool {
 	}
 	if checked.Predicates != nil {
 		files[checked.Predicates.Path] = true
+	}
+	if checked.Scripts != nil {
+		files[checked.Scripts.Path] = true
+	}
+	for _, script := range checked.ReferencedScripts {
+		files["skills/"+checked.Name+"/"+script.File] = true
+		for _, closure := range []*RequestSchemaClosure{script.InputClosure, script.OutputClosure} {
+			if closure == nil || closure.Root == nil {
+				continue
+			}
+			files[closure.Root.Path] = true
+			for _, resource := range closure.Resources {
+				files[resource.Path] = true
+			}
+		}
 	}
 	if checked.RequestSchema != nil && checked.RequestSchema.Root != nil {
 		files[checked.RequestSchema.Root.Path] = true
@@ -494,6 +622,7 @@ func closureToDependencies(closure []PackageClosure) []api2.Dependency {
 			DependencyID: entry.Alias, StablePackageID: entry.StablePackageID,
 			Version: entry.Version, Publisher: entry.Publisher,
 			CallableExports: entry.CallableExports, SchemaExports: entry.SchemaExports,
+			EvidenceGuaranteeExports: entry.EvidenceGuaranteeExports,
 		})
 	}
 	return result
@@ -521,14 +650,16 @@ func mergeDependencies(dependencies []api2.Dependency) ([]api2.Dependency, []api
 			}
 			existing.CallableExports, diagnostics = mergeCallableExports(existing.CallableExports, dependency.CallableExports, diagnostics)
 			existing.SchemaExports, diagnostics = mergeSchemaExports(existing.SchemaExports, dependency.SchemaExports, diagnostics)
+			existing.EvidenceGuaranteeExports, diagnostics = mergeEvidenceGuaranteeExports(existing.EvidenceGuaranteeExports, dependency.EvidenceGuaranteeExports, diagnostics)
 			continue
 		}
 		index[dependency.DependencyID] = len(merged)
 		merged = append(merged, api2.Dependency{
 			DependencyID: dependency.DependencyID, StablePackageID: dependency.StablePackageID,
 			Version: dependency.Version, Publisher: dependency.Publisher,
-			CallableExports: append([]api2.CallableExportRef{}, dependency.CallableExports...),
-			SchemaExports:   append([]api2.SchemaExportRef{}, dependency.SchemaExports...),
+			CallableExports:          append([]api2.CallableExportRef{}, dependency.CallableExports...),
+			SchemaExports:            append([]api2.SchemaExportRef{}, dependency.SchemaExports...),
+			EvidenceGuaranteeExports: append([]api2.EvidenceGuaranteeExportRef{}, dependency.EvidenceGuaranteeExports...),
 		})
 	}
 	for position := range merged {
@@ -541,6 +672,9 @@ func mergeDependencies(dependencies []api2.Dependency) ([]api2.Dependency, []api
 		})
 		sort.SliceStable(merged[position].SchemaExports, func(i, j int) bool {
 			return merged[position].SchemaExports[i].ID < merged[position].SchemaExports[j].ID
+		})
+		sort.SliceStable(merged[position].EvidenceGuaranteeExports, func(i, j int) bool {
+			return merged[position].EvidenceGuaranteeExports[i].ID < merged[position].EvidenceGuaranteeExports[j].ID
 		})
 	}
 	return merged, diagnostics
@@ -595,6 +729,36 @@ func mergeSchemaExports(existing, incoming []api2.SchemaExportRef, diagnostics [
 	return result, diagnostics
 }
 
+func mergeEvidenceGuaranteeExports(existing, incoming []api2.EvidenceGuaranteeExportRef, diagnostics []api2.Diagnostic) ([]api2.EvidenceGuaranteeExportRef, []api2.Diagnostic) {
+	byID := map[string]api2.EvidenceGuaranteeExportRef{}
+	for _, export := range existing {
+		byID[export.ID] = export
+	}
+	for _, export := range incoming {
+		if previous, ok := byID[export.ID]; ok {
+			if previous.Owner != export.Owner {
+				diagnostics = append(diagnostics, api2.Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_OWNER_MISMATCH",
+					Path: export.ID, Message: "the same Evidence guarantee export has conflicting owners across Skills",
+				})
+			}
+			if previous.SourcePath != export.SourcePath {
+				diagnostics = append(diagnostics, api2.Diagnostic{
+					Severity: "error", Phase: "C_STATIC", Code: "DEPENDENCY_FILE_UNEXPECTED",
+					Path: export.ID, Message: "the same Evidence guarantee export has conflicting source paths across Skills",
+				})
+			}
+			continue
+		}
+		byID[export.ID] = export
+	}
+	result := make([]api2.EvidenceGuaranteeExportRef, 0, len(byID))
+	for _, export := range byID {
+		result = append(result, export)
+	}
+	return result, diagnostics
+}
+
 func roleForPath(path string) string {
 	switch {
 	case bytes.HasSuffix([]byte(path), []byte("/when.checked.pb")):
@@ -607,6 +771,10 @@ func roleForPath(path string) string {
 		return "request-schema-g4-root"
 	case bytes.Contains([]byte(path), []byte("/request-schema/g4/resources/")):
 		return "request-schema-g4-resource"
+	case bytes.Contains([]byte(path), []byte("/scripts/schemas/")):
+		return "script-schema"
+	case bytes.Contains([]byte(path), []byte("/scripts/")):
+		return "script-source"
 	case bytes.HasSuffix([]byte(path), []byte("/procedure.json")):
 		return "procedure"
 	case bytes.HasSuffix([]byte(path), []byte("/ingress-links.json")):

@@ -83,14 +83,23 @@ type Parameter struct {
 	Ref  Ref
 }
 
+// EvidenceRequirement is one authored `evidence.requires` guarantee reference
+// with its exact source position.
+type EvidenceRequirement struct {
+	Parameter string
+	Guarantee string
+	Ref       Ref
+}
+
 // PredicateDef is one predicate definition.
 type PredicateDef struct {
-	ID        string
-	Ref       Ref
-	Params    []Parameter
-	Evaluator string // "cel" or "script"
-	Body      string // CEL expression or Script id
-	Evidence  *yaml.Node
+	ID                   string
+	Ref                  Ref
+	Params               []Parameter
+	Evaluator            string // "cel" or "script"
+	Body                 string // CEL expression or Script id
+	Evidence             *yaml.Node
+	EvidenceRequirements []EvidenceRequirement
 }
 
 // PredicateSet is one parsed assurance/predicates.yaml.
@@ -509,12 +518,24 @@ func validatePredicateEvidence(set *PredicateSet, path string) []Diagnostic {
 						"evidence.requires."+name+" must be a non-empty guarantee list"))
 					continue
 				}
+				seenGuarantees := map[string]bool{}
 				for _, item := range values.Content {
 					guarantee, ok := scalarString(item)
 					if !ok || guarantee == "" {
 						diagnostics = append(diagnostics, diag("PREDICATE_EVIDENCE_UNSATISFIABLE", path, item,
 							"evidence guarantee reference must be a non-empty string"))
+						continue
 					}
+					if seenGuarantees[guarantee] {
+						diagnostics = append(diagnostics, diag("EVIDENCE_GUARANTEE_LINK_INVALID", path, item,
+							"duplicate evidence guarantee reference: "+guarantee))
+						continue
+					}
+					seenGuarantees[guarantee] = true
+					definition.EvidenceRequirements = append(definition.EvidenceRequirements, EvidenceRequirement{
+						Parameter: name, Guarantee: guarantee,
+						Ref: Ref{Node: item, Path: path, Line: item.Line, Column: item.Column},
+					})
 				}
 			}
 		}
@@ -556,6 +577,10 @@ func parsePredicateDefinition(path, id string, node *yaml.Node) (*PredicateDef, 
 				parameterType, typeOK := scalarString(entries[0][1])
 				if !nameOK || !typeOK {
 					diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "parameter name and type must be non-empty strings"))
+					continue
+				}
+				if name == "evidence" {
+					diagnostics = append(diagnostics, diag("PREDICATE_SHAPE_INVALID", path, parameterNode, "`evidence` is the reserved Host-injected Predicate namespace and cannot be a business parameter"))
 					continue
 				}
 				for _, existing := range definition.Params {

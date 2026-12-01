@@ -231,6 +231,37 @@
           "items": {
             "$ref": "#/$defs/schemaExportRef"
           }
+        },
+        "evidenceGuaranteeExports": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/evidenceGuaranteeExportRef"
+          }
+        }
+      }
+    },
+    "evidenceGuaranteeExportRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner",
+        "sourcePath"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "sourcePath": {
+          "$ref": "#/$defs/posixPath"
         }
       }
     },
@@ -593,6 +624,176 @@
         }
       }
     },
+    "scriptSchemaResource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourcePath",
+        "artifactPath"
+      ],
+      "properties": {
+        "sourcePath": {
+          "type": "string",
+          "pattern": "^schemas/.+\\.schema\\.yaml$"
+        },
+        "artifactPath": {
+          "$ref": "#/$defs/artifactPath"
+        },
+        "schemaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "scriptSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourcePath",
+        "artifactPath",
+        "resources"
+      ],
+      "properties": {
+        "sourcePath": {
+          "type": "string",
+          "pattern": "^schemas/.+\\.schema\\.yaml$"
+        },
+        "artifactPath": {
+          "$ref": "#/$defs/artifactPath"
+        },
+        "schemaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/scriptSchemaResource"
+          }
+        }
+      }
+    },
+    "scriptBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scriptId",
+        "purpose",
+        "entrypoint",
+        "sourcePath",
+        "artifactPath",
+        "inputSchema"
+      ],
+      "properties": {
+        "scriptId": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+        },
+        "purpose": {
+          "enum": [
+            "transform",
+            "predicate"
+          ]
+        },
+        "entrypoint": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "sourcePath": {
+          "type": "string",
+          "pattern": "^scripts/.+\\.py$"
+        },
+        "artifactPath": {
+          "$ref": "#/$defs/artifactPath"
+        },
+        "inputSchema": {
+          "$ref": "#/$defs/scriptSchema"
+        },
+        "outputSchema": {
+          "$ref": "#/$defs/scriptSchema"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "transform"
+              }
+            },
+            "required": [
+              "purpose"
+            ]
+          },
+          "then": {
+            "required": [
+              "outputSchema"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "outputSchema"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "evidenceGuaranteeBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "predicateId",
+        "parameter",
+        "guarantee",
+        "dependencyId",
+        "stablePackageId",
+        "exportId",
+        "owner",
+        "sourcePath"
+      ],
+      "properties": {
+        "predicateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "parameter": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "guarantee": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "dependencyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        },
+        "stablePackageId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:"
+        },
+        "exportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "sourcePath": {
+          "$ref": "#/$defs/posixPath"
+        }
+      }
+    },
     "skill": {
       "type": "object",
       "additionalProperties": false,
@@ -638,6 +839,20 @@
             "$ref": "#/$defs/contextBinding"
           }
         },
+        "scripts": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/scriptBinding"
+          }
+        },
+        "evidenceGuarantees": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/evidenceGuaranteeBinding"
+          }
+        },
         "requestSchema": {
           "$ref": "#/$defs/requestSchema"
         },
@@ -665,7 +880,9 @@
             "request-schema-g4-root",
             "request-schema-g4-resource",
             "when-checked-expr",
-            "when-descriptor-set"
+            "when-descriptor-set",
+            "script-source",
+            "script-schema"
           ]
         }
       }

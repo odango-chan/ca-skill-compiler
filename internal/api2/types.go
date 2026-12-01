@@ -108,14 +108,24 @@ type SchemaExportRef struct {
 	Dialect string `json:"dialect"`
 }
 
+// EvidenceGuaranteeExportRef identifies one exported Evidence guarantee the
+// artifact actually consumed. The descriptor file stays in the pinned Package;
+// the Compiler only records its identity and exact source path.
+type EvidenceGuaranteeExportRef struct {
+	ID         string `json:"id"`
+	Owner      string `json:"owner"`
+	SourcePath string `json:"sourcePath"`
+}
+
 // Dependency is one entry of the resolved dependency closure.
 type Dependency struct {
-	DependencyID    string              `json:"dependencyId"`
-	StablePackageID string              `json:"stablePackageId"`
-	Version         string              `json:"version"`
-	Publisher       Publisher           `json:"publisher"`
-	CallableExports []CallableExportRef `json:"callableExports"`
-	SchemaExports   []SchemaExportRef   `json:"schemaExports"`
+	DependencyID             string                       `json:"dependencyId"`
+	StablePackageID          string                       `json:"stablePackageId"`
+	Version                  string                       `json:"version"`
+	Publisher                Publisher                    `json:"publisher"`
+	CallableExports          []CallableExportRef          `json:"callableExports"`
+	SchemaExports            []SchemaExportRef            `json:"schemaExports"`
+	EvidenceGuaranteeExports []EvidenceGuaranteeExportRef `json:"evidenceGuaranteeExports,omitempty"`
 }
 
 // BuildResult is the /2 Build / Verify result envelope.
@@ -274,15 +284,59 @@ type ContextBinding struct {
 	Pointer         string `json:"pointer,omitempty"`
 }
 
+// ScriptSchemaResource is one local G.4 Schema file reached from a referenced
+// Script input/output Schema.
+type ScriptSchemaResource struct {
+	SourcePath   string `json:"sourcePath"`
+	ArtifactPath string `json:"artifactPath"`
+	SchemaID     string `json:"schemaId,omitempty"`
+}
+
+// ScriptSchemaRef is the emitted local G.4 closure of one Script Schema.
+type ScriptSchemaRef struct {
+	SourcePath   string                 `json:"sourcePath"`
+	ArtifactPath string                 `json:"artifactPath"`
+	SchemaID     string                 `json:"schemaId,omitempty"`
+	Resources    []ScriptSchemaResource `json:"resources"`
+}
+
+// ScriptBinding is one referenced Script Registry entry plus its executable and
+// Schema artifact paths. Only referenced entries are emitted; the Registry may
+// declare additional Scripts for the Host Script Execution surface.
+type ScriptBinding struct {
+	ScriptID     string           `json:"scriptId"`
+	Purpose      string           `json:"purpose"`
+	Entrypoint   string           `json:"entrypoint"`
+	SourcePath   string           `json:"sourcePath"`
+	ArtifactPath string           `json:"artifactPath"`
+	InputSchema  ScriptSchemaRef  `json:"inputSchema"`
+	OutputSchema *ScriptSchemaRef `json:"outputSchema,omitempty"`
+}
+
+// EvidenceGuaranteeBinding records one checked Predicate Evidence guarantee
+// reference and the exact dependency export that owns it.
+type EvidenceGuaranteeBinding struct {
+	PredicateID     string `json:"predicateId"`
+	Parameter       string `json:"parameter"`
+	Guarantee       string `json:"guarantee"`
+	DependencyID    string `json:"dependencyId"`
+	StablePackageID string `json:"stablePackageId"`
+	ExportID        string `json:"exportId"`
+	Owner           string `json:"owner"`
+	SourcePath      string `json:"sourcePath"`
+}
+
 // SkillArtifact is one Skill's compiled artifact description.
 type SkillArtifact struct {
-	Name               string                 `json:"name"`
-	SourceFiles        []string               `json:"sourceFiles"`
-	CompiledFiles      []string               `json:"compiledFiles"`
-	CapabilityBindings []CapabilityBinding    `json:"capabilityBindings"`
-	ContextBindings    []ContextBinding       `json:"contextBindings,omitempty"`
-	RequestSchema      *RequestSchemaMetadata `json:"requestSchema,omitempty"`
-	When               *WhenMetadata          `json:"when,omitempty"`
+	Name               string                     `json:"name"`
+	SourceFiles        []string                   `json:"sourceFiles"`
+	CompiledFiles      []string                   `json:"compiledFiles"`
+	CapabilityBindings []CapabilityBinding        `json:"capabilityBindings"`
+	ContextBindings    []ContextBinding           `json:"contextBindings,omitempty"`
+	Scripts            []ScriptBinding            `json:"scripts,omitempty"`
+	EvidenceGuarantees []EvidenceGuaranteeBinding `json:"evidenceGuarantees,omitempty"`
+	RequestSchema      *RequestSchemaMetadata     `json:"requestSchema,omitempty"`
+	When               *WhenMetadata              `json:"when,omitempty"`
 }
 
 // ArtifactManifest is the /2 Runtime Artifact manifest.

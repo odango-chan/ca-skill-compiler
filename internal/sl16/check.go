@@ -11,13 +11,15 @@ import "sort"
 
 // CheckedSkill is one fully checked Assurance Skill.
 type CheckedSkill struct {
-	Name          string
-	Files         map[string][]byte
-	Contract      *Contract
-	Procedure     *Procedure
-	Predicates    *PredicateSet
-	RequestSchema *RequestSchemaClosure
-	When          *WhenProgram
+	Name              string
+	Files             map[string][]byte
+	Contract          *Contract
+	Procedure         *Procedure
+	Predicates        *PredicateSet
+	Scripts           *ScriptRegistry
+	ReferencedScripts []*Script
+	RequestSchema     *RequestSchemaClosure
+	When              *WhenProgram
 }
 
 // CheckResult is the checked package. Skill-only packages are structurally
@@ -42,9 +44,14 @@ func Check(files map[string][]byte) (*CheckResult, []Diagnostic) {
 		checked := &CheckedSkill{
 			Name: skill.Name, Files: skill.Files, Contract: skill.Contract,
 			Procedure: skill.Procedure, Predicates: skill.Predicates,
+			Scripts: skill.Scripts,
 		}
 		result.Skills = append(result.Skills, checked)
 		checkProcedure(skill, &diagnostics)
+		diagnostics = append(diagnostics, validateScriptRegistry(skill)...)
+		referencedScripts, scriptDiagnostics := validateScriptReferences(skill)
+		diagnostics = append(diagnostics, scriptDiagnostics...)
+		checked.ReferencedScripts = referencedScripts
 		closureDiagnostics := []Diagnostic{}
 		if skill.Contract.RequestSchema != nil {
 			closure, schemaDiagnostics := ValidateLocalRequestSchema(skill.Name, skill.Contract.RequestSchema.Path, files)

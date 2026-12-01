@@ -26,6 +26,17 @@ func testRequest(t *testing.T) []byte {
 		"skills/demo/SKILL.md":                 "---\nname: demo\ndescription: demo\n---\n",
 		"skills/demo/assurance/contract.yaml":  "{}\n",
 		"skills/demo/assurance/procedure.yaml": minimalProcedure,
+		"skills/demo/scripts/manifest.yaml": `scripts:
+  transform:
+    file: scripts/transform.py
+    entrypoint: run
+    purpose: transform
+    inputSchema: schemas/transform-input.schema.yaml
+    outputSchema: schemas/transform-output.schema.yaml
+`,
+		"skills/demo/scripts/transform.py":                 "def run(value=None):\n    return {}\n",
+		"skills/demo/schemas/transform-input.schema.yaml":  `{"type":"object","additionalProperties":false,"properties":{"value":{"type":"number"}}}`,
+		"skills/demo/schemas/transform-output.schema.yaml": `{"type":"object","additionalProperties":false,"properties":{}}`,
 	}
 	request := api2.BuildRequest{
 		APIVersion: api2.BuildRequestAPIVersion, LanguageTarget: api2.LanguageTarget,
