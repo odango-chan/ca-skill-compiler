@@ -1,0 +1,188 @@
+name: CA Skill Compiler 3.0.0 release (guarded)
+
+# Guarded Tag/Release pipeline for Compiler 3.0.0 / API `/2`.
+#
+# This workflow is intentionally FAIL-CLOSED: it builds and checksum-verifies the
+# release assets, but it refuses to publish a GitHub Release unless the frozen
+# contract status is `FROZEN` AND a human explicitly confirms the release
+# (tag push, or workflow_dispatch with confirm_release=true). Compiler 3.0.0 is
+# currently a FREEZE_CANDIDATE, so a real release cannot happen by accident.
+#
+# A green run is not a release and not AC acceptance. Artifact content carriers
+# (contracts, Artifact/Interface Package) must never include digest fields;
+# SHA256SUMS here is an *asset-level* checksum file only.
+
+on:
+  push:
+    tags:
+      - "v3.0.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and verify assets without publishing a Release"
+        type: boolean
+        default: true
+      confirm_release:
+        description: "Explicitly confirm a real Release (requires FROZEN contract)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact tagged commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Resolve release identity
+        id: identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF_NAME}"
+            if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release tags must be vX.Y.Z, got ${tag}"
+              exit 1
+            fi
+          else
+            tag="v3.0.0-dry-run"
+          fi
+          sha="$(git rev-parse HEAD)"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "release identity: tag=${tag} sha=${sha}"
+
+      - name: Enforce frozen-contract gate
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(python3 - <<'PY'
+          import json
+          with open("contracts/2/contract-package.json", encoding="utf-8") as stream:
+              print(json.load(stream)["status"])
+          PY
+          )"
+          echo "contract-package status: ${status}"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          if [[ "${status}" == "FROZEN" ]]; then
+            echo "release_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::contract-package status is ${status}; assets may be built but no Release will be published."
+          fi
+
+      - name: Full Go test suite
+        run: GOWORK=off go test ./... -count=1
+
+      - name: Go vet
+        run: GOWORK=off go vet ./...
+
+      - name: Build native skillc2 binaries (deterministic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.identity.outputs.tag }}"
+          mkdir -p dist
+          build() {
+            local goos="$1" goarch="$2" extension="$3"
+            local name="skillc2_${version}_${goos}_${goarch}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -buildvcs=false -o "dist/${name}${extension}" ./cmd/skillc2
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -buildvcs=false -o "/tmp/${name}-rebuild${extension}" ./cmd/skillc2
+            cmp "dist/${name}${extension}" "/tmp/${name}-rebuild${extension}"
+            echo "${name}: deterministic rebuild identical"
+          }
+          build linux amd64 ""
+          build linux arm64 ""
+          build darwin arm64 ""
+          build windows amd64 ".exe"
+
+      - name: Build skillc2 WASM worker assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.identity.outputs.tag }}"
+          CGO_ENABLED=0 GOOS=js GOARCH=wasm \
+            go build -trimpath -buildvcs=false -o "dist/skillc2-${version}.wasm" ./cmd/skillc2-wasm
+          goroot="$(go env GOROOT)"
+          if [[ -f "${goroot}/lib/wasm/wasm_exec.js" ]]; then
+            cp "${goroot}/lib/wasm/wasm_exec.js" "dist/wasm_exec-${version}.js"
+          else
+            cp "${goroot}/misc/wasm/wasm_exec.js" "dist/wasm_exec-${version}.js"
+          fi
+
+      - name: Package the `/2` contract family
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.identity.outputs.tag }}"
+          zip -qr "dist/ca-skill-compiler-contracts-2-${version}.zip" contracts/2
+          test -f "dist/ca-skill-compiler-contracts-2-${version}.zip"
+
+      - name: Generate asset-level SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum ./* > SHA256SUMS)
+          cat dist/SHA256SUMS
+          # Content carry-over guard: published contract JSON files must not gain
+          # digest/trust fields (SHA256SUMS is asset-level only, outside the
+          # contracts). Markdown hand-off docs may quote the forbidden example.
+          if grep -rIlE '"(sha256|digest|checksum|signature|trust)"' contracts/2 --include='*.json'; then
+            echo "::error::contracts/2 JSON contains a forbidden digest/trust field"
+            exit 1
+          fi
+
+      - name: Upload release assets (workflow artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ca-skill-compiler-3.0.0-release-assets
+          path: dist
+          if-no-files-found: error
+
+      - name: Refuse to publish unless frozen and explicitly authorized
+        if: ${{ inputs.confirm_release == true || github.event_name == 'push' }}
+        shell: bash
+        env:
+          CONTRACT_STATUS: ${{ steps.gate.outputs.status }}
+          RELEASE_READY: ${{ steps.gate.outputs.release_ready }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "${RELEASE_READY}" != "true" ]]; then
+            echo "::error::Refusing to publish ${SHOULD_PUBLISH_TAG:-release}: contract status is ${CONTRACT_STATUS}, not FROZEN. Compiler 3.0.0 remains FREEZE_CANDIDATE until the independent freeze decision and release authorization."
+            exit 1
+          fi
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            echo "Dry run confirmed: assets verified, no Release published."
+          fi
+
+      - name: Publish the GitHub Release
+        if: ${{ (inputs.confirm_release == true && inputs.dry_run != true) || github.event_name == 'push' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.gate.outputs.release_ready }}" != "true" ]]; then
+            echo "::error::unreachable: frozen-contract gate did not pass"
+            exit 1
+          fi
+          gh release create "${TAG}" dist/* \
+            --title "CA Skill Compiler ${TAG}" \
+            --notes "Compiler 3.0.0 / API \`/2\` (contracts status FROZEN). Assets are built from the tagged commit; SHA256SUMS is asset-level only. See docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md for the verification matrix and known boundaries (Provider 2.0.0 / SR-031 / Runtime acceptance are separate)."
