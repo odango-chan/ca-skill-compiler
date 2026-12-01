@@ -109,6 +109,48 @@ exists in the exported Schema (local `$ref` closure included). A Context
 dependency never creates a Capability grant or Callable binding, and a Schema-only
 dependency is never required to export a Capability.
 
+### Script Registry
+
+`scripts/manifest.yaml` is the single local Script registry (CA-SL 1.6.0 §8.2). The
+Compiler validates its structure, files, entrypoints, purpose and local G.4 Schema
+closures, and binds every static reference:
+
+- `operation.script` must name a registry entry with `purpose=transform`; its named
+  arguments are bound to that entry's `inputSchema` exactly like Capability arguments
+  (required keys, unknown keys, literal types, SourcePath presence/nullability).
+- A Predicate `evaluator.type=script` must name a registry entry with
+  `purpose=predicate`; its `inputSchema` must describe every declared business
+  parameter plus the reserved Host-injected `evidence` projection
+  `{parameter: {refs: string[]}}`. `evidence` cannot be a business parameter name.
+- A `transform` entry requires `outputSchema`; a `predicate` entry must not declare
+  one. Unregistered IDs, purpose mismatches, escaping paths, missing files/Schemas,
+  open or unresolved G.4 closures and unknown fields fail closed.
+- Only referenced entries enter the Runtime Artifact. The exact Script bytes are
+  emitted under `skills/<skill>/compiled/scripts/<scriptId>.py`, and the input/output
+  Schema closures are emitted as canonical G.4 files under
+  `skills/<skill>/compiled/scripts/schemas/<n>.json`. The manifest records
+  `scriptId`, `purpose`, `entrypoint`, package-relative `sourcePath`, `artifactPath`
+  and the input/output closure. The Bundle still keeps the original shared
+  resources; the Compiler does not execute Python or claim Host Script Runner
+  semantics.
+
+### Predicate Evidence guarantees
+
+`assurance/predicates.yaml` `evidence.requires.<parameter>[]` entries must resolve to
+exactly one `evidenceGuarantee` export of a dependency declared by the Skill. The
+accepted author references are the exact exported guarantee ID, `alias::exportId`
+and the CA-SL 1.6.0 §8.1 example form `alias.exportId`. Zero or multiple matches,
+duplicate references, unknown owners and files absent from the pinned snapshot fail
+closed.
+
+The artifact records the checked link in `skills[].evidenceGuarantees[]`
+(`predicateId`, `parameter`, original `guarantee`, `dependencyId`,
+`stablePackageId`, `exportId`, `owner`, `sourcePath`) and only the actually consumed
+exports in `dependencyClosure[].evidenceGuaranteeExports[]`. The descriptor file
+content (Authority / Scope / Correlation / Freshness) is Publisher-owned; the
+Compiler proves export identity, owner attribution, path and snapshot presence, not
+the business semantics of the evidence.
+
 ### Request Schema lowering
 
 The frozen `/2` artifact carries a proto2 input descriptor generated from the
@@ -149,6 +191,8 @@ skills/<skill-name>/compiled/ingress-links.json
 skills/<skill-name>/compiled/request-schema/descriptor.json
 skills/<skill-name>/compiled/request-schema/g4/root.json
 skills/<skill-name>/compiled/request-schema/g4/resources/<resource>.json
+skills/<skill-name>/compiled/scripts/<scriptId>.py
+skills/<skill-name>/compiled/scripts/schemas/<n>.json
 skills/<skill-name>/compiled/when.checked.pb
 skills/<skill-name>/compiled/when.types.pb
 ```
@@ -164,6 +208,20 @@ A Skill that declares `Contract.contexts` records the checked mapping in
 `dialect`, `schemaPath`, optional `pointer`). Runtime resolves
 `context.<name>` through that binding to the exact Schema export listed in
 `dependencyClosure[].schemaExports[]`; it never guesses the mapping from a name.
+
+A Skill that references Scripts records `skills[].scripts[]` and emits the exact
+referenced Script source plus its canonical G.4 input/output Schema closure. Script
+entries carry no digest and only the referenced registry entries are emitted.
+
+A Skill that consumes Predicate Evidence guarantees records
+`skills[].evidenceGuarantees[]`; the consumed export appears once in
+`dependencyClosure[].evidenceGuaranteeExports[]` with its declared owner and
+snapshot-relative `sourcePath`.
+
+`scripts[]`, `evidenceGuarantees[]` and `evidenceGuaranteeExports[]` are additive
+candidates for independent review, not part of an already frozen EC02 / SR-013
+field list. They change the artifact shape only in an additive way, still with no
+digest or signature.
 
 ## Open decisions for independent review
 
@@ -186,6 +244,15 @@ These are explicitly recorded rather than silently assumed:
 5. **Golden ownership.** The 24 declared CA-SL goldens are not all Compiler-static:
    event-payload validation and `EXCLUDE_NO_FALLBACK` belong to the Host runtime.
    See the Next gate matrix record for the proposed split.
+6. **Script artifact fields.** `skills[].scripts[]`, `script-source` /
+   `script-schema` roles and the Script source/Schema closure paths are additive
+   candidates needed by CA-SL 1.6.0 §14. They are not yet named by EC02 / SR-013;
+   independent review must confirm the field names before they are frozen.
+7. **Predicate Evidence guarantee fields.** `skills[].evidenceGuarantees[]` and
+   `dependencyClosure[].evidenceGuaranteeExports[]` record the checked link, but
+   the Evidence Descriptor business semantics remain Publisher-owned. Independent
+   review must confirm both the additive fields and the accepted reference syntax
+   (exact ID / `alias::exportId` / `alias.exportId`).
 
 Until independent review returns, these files are a **freeze candidate**: downstream
 Provider 2.0.0 must not treat them as a released consumption contract.

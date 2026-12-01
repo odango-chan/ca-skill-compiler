@@ -83,6 +83,16 @@ same Schema may not be declared twice, and each `Procedure.inputs` value must be
 an exact `context.<name>[.<path>]` present in the exported Schema. No validator
 ever requires a Host Context package to export a Capability.
 
+An `evidenceGuarantee` export is consumed only when a Skill Predicate declares it
+in `evidence.requires`; it does not create a Capability grant or Callable binding
+and it is never part of a Schema-only package. The export must be declared by a
+package that also has a Capability / Schema surface, `path` must be listed in
+`files[]` and present in the pinned snapshot, and the same guarantee ID must be
+resolvable to exactly one declared dependency. The Compiler records the checked
+link and the declared `owner`; the descriptor file's Authority / Scope /
+Correlation / Freshness semantics remain the Publisher's responsibility and are
+not validated as business evidence by the Compiler.
+
 ## 4. No digest, no signature
 
 The contract defines **no** `sha256`, `sourceDigest`, `dependencyDigest`,

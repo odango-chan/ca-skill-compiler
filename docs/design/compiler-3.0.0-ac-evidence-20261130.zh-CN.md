@@ -1,10 +1,10 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
-> 创建日期：2026-11-30
+> 状态：**READY_FOR_INCREMENTAL_INDEPENDENT_REVIEW（Script Registry / Predicate Evidence guarantee）**。PR #63 已在 `main@f14ab48` 合并，本增量在其上补齐 AC-013-02 的两个剩余实施项；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 创建日期：2026-11-30；本增量日期：2026-12-01
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
-> 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
+> 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS、冻结 Artifact `/2` 的 additive 候选字段。
 
 ## 1. 固定快照
 
@@ -30,6 +30,10 @@
 | 第七轮独立复评快照 Head | `657823c`（Compiler：0 P1 / 1 P2；Next：0 P1 / 2 P2） |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft；最终 Head 由 PR 字段固定） |
+| PR #63 合并后 main | `f14ab483c3f508bb6c2597ba7950a465d18f6ee7`（本增量基线） |
+| 本增量分支 | `feat/compiler-sl16-script-evidence-20261201` |
+| 本增量代码 Head | `93c306b185fc8fdcc68807c326bd905695e4c084`（Script Registry + Evidence guarantee；本地全量测试通过） |
+| 本增量实施 PR | [Compiler #65](https://github.com/odango-chan/ca-skill-compiler/pull/65)（Draft；Head 由 PR 字段固定，独立复评前不转 Ready、不合并） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
 | 门禁分析 PR | [Next #169](https://github.com/odango-chan/ca-agent-next/pull/169)（Draft） |
 | 追踪 Issue | #62（OPEN） |
@@ -85,14 +89,16 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 
 **状态：冻结候选（freeze candidate）**。正式冻结仍待独立复评。
 
+本增量（PR #65）在 Artifact /2 上追加三类 **additive candidate**：`skills[].scripts[]`、`skills[].evidenceGuarantees[]`、`dependencyClosure[].evidenceGuaranteeExports[]`，并新增 output role `script-source` / `script-schema`。它们是 CA-SL 1.6.0 §14 对 Script 可执行文件清单与 Evidence 归属的实现需要，但不是 EC02 / SR-013 已冻结字段；独立复评确认前不得被下游当作正式消费契约。
+
 ## 3. 逐 AC 状态
 
 | AC | 状态 | 证据 | 未满足项 |
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
-| AC-013-02 | **PARTIAL（第七轮确认 Runtime 重复输入 P1 已关闭；不自称 PASS）** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence **与 nonNull**（required-but-nullable ancestor 拒绝）；阶段级 Producer 可用性；来源 snapshot index；**`inputs.<name>` 键名修正**；Predicate 本地 Schema G.4 门禁；Predicate Evidence shape/参数校验；参数绑定与签名；R4-P1-01～03 与 R5-P1-01 已由第六轮独立复评确认关闭；第七轮确认 0 P1；24 项 Golden 已在 CI 实际执行 | Script Registry 输入 Schema 绑定、Predicate Evidence guarantee 归属仍未实现，并在 `validationScope.notValidated` 声明；因此 AC-013-02 继续 PARTIAL |
-| AC-013-03 | **冻结候选（第五轮修订）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **Manifest 自校验 + 重复 pinned alias / 重复 Context name / 重复 dependencyClosure fail-closed**、**完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
-| AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
+| AC-013-02 | **实现完成，待独立复评（不自称 PASS）** | 既有 1.6.0 语义全部保留；本增量新增：`internal/sl16/scripts.go` 解析/校验 `scripts/manifest.yaml`（file/entrypoint/purpose/inputSchema/outputSchema、越界、重复、Schema 闭包）；`operation.script`→transform、Predicate `evaluator.script`→predicate 引用绑定；transform arguments 绑定 inputSchema（required/未知/类型/SourcePath presence+nullability）；Predicate Script inputSchema 必须描述业务参数 + `evidence` projection；`internal/sl16/evidence_guarantee.go` 将 `evidence.requires` 链接到已声明依赖唯一 `evidenceGuarantee` export（owner + snapshot 文件存在）；R4-P1-01～03 与 R5-P1-01 已由第六轮确认关闭，第七轮 0 P1；24 项 Golden 已在 CI 实际执行 | Script Registry 与 Evidence guarantee 的**独立复评**；Host Script 执行与 Evidence Descriptor 业务语义不在 Compiler；正式 Compiler Release / 产品证据未完成 |
+| AC-013-03 | **冻结候选（第六轮修订）** | 五份 Schema / DTO / 解码 / 校验保持；本增量 additive 候选：Artifact `skills[].scripts[]`（精确脚本字节 + input/output G.4 Schema 闭包 + entrypoint/purpose）、`skills[].evidenceGuarantees[]`（Predicate guarantee → dependency export/owner/sourcePath）、`dependencyClosure[].evidenceGuaranteeExports[]`；Manifest 自校验覆盖上述字段；`tests/runtime` consumer 复核不变 | 正式冻结需独立复评；`scripts[]` / `evidenceGuarantees[]` / `evidenceGuaranteeExports[]` 是 EC02 / SR-013 尚未定义的 additive candidate；真实 ca-runtime 集成仍未在 Runtime 仓执行 |
+| AC-013-04 | **PARTIAL（Build/Verify 扩展验收已执行）** | 既有 Build/Verify、两次构建字节一致、篡改/缺文件/旧版本拒绝、CLI E2E、WASM、API2 Chromium parity；本增量新增 Script 字节/ Schema 闭包/Evidence binding 的 Build+Verify、determinism 与 tamper 测试 | OAS3 用例 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
 | AC-013-06 | **PARTIAL（实现已覆盖 Host Context）/ BLOCKED（3GPP Common + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；3GPP Common external requestSchema `$ref` 明确拆到 Issue #64 | SR-030 正式 Host Context Package 未发布；3GPP Common 未实现；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责 |
 | AC-013-07 | BLOCKED / NOT_RUN | 外部 OAS3 在本地 G.4 路径显式 fail-closed | SR-031 Source Bundle 未发布 |
@@ -252,19 +258,53 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 
 第七轮复评（Head `657823c`）结论 Compiler 0 P1 / 1 P2、Next 0 P1 / 2 P2。Compiler 唯一 P2 是本文 §6 的旧轮次入口措辞；本轮已改为 final targeted 入口并明确它不是 SR 设计门禁。Next P2（SR-013 AC 表残留“Runtime P1 未确认”措辞、SR-030 未区分 CA-SL 语言 Schema/Golden 与 Compiler Interface Package Schema/Golden）在 PR #176 同批修复。
 
+## 5.9 本增量：Script Registry 与 Predicate Evidence guarantee（代码 Head `93c306b`）
+
+PR #63 合并后，AC-013-02 的剩余两项按独立实施入口处理：Script Registry 输入绑定、Predicate Evidence guarantee 归属。每项先有可复现负例，再实施，并在同一个 Build/Verify 路径上验证失败无部分产物。
+
+| 项目 | 实现 | 测试证据 |
+|---|---|---|
+| `scripts/manifest.yaml` 结构 | `internal/sl16/scripts.go`：唯一根 `scripts`；Script ID 唯一；只允许 `file` / `entrypoint` / `purpose` / `inputSchema` / `outputSchema`；未知字段、空 registry、重复 ID 拒绝 | `TestScriptRegistryRejections`（unknown field / empty registry / duplicate） |
+| 文件与入口 | `file` 必须为 `scripts/*.py` 且存在于 Skill Package；拒绝 `..`、反斜杠、`//`、冒号；`entrypoint` 必须是文件内**唯一顶层** `def`/`async def`（Python AST 不在 Compiler 内，使用文本顶层检查并在 §6 声明边界） | `TestScriptRegistryRejections`（registry file absent / entrypoint not top level / escaping path） |
+| 用途与 Schema | `purpose` 仅 transform / predicate；transform 必须有 `outputSchema`，predicate 必须没有；input/output Schema 必须是 `schemas/*.schema.yaml`、存在且通过既有 G.4 闭包门禁 | `TestScriptRegistryRejections`（transform without outputSchema / predicate with outputSchema / open input Schema） |
+| 引用绑定 | `operation.script` → 已登记 `purpose=transform`；Predicate `evaluator.script` → 已登记 `purpose=predicate`；未声明或 purpose 不符拒绝 | `TestScriptRegistryRejections`（undeclared / purpose mismatch） |
+| transform arguments | 复用参数绑定 pass：按 Script inputSchema 校验 required、未知参数、重复参数、字面量类型、SourcePath presence / nonNull / 来源 index；错误归一到 `SCRIPT_CONTRACT_INVALID`；失败无 outputFiles | `TestScriptTransformArgumentsBindToInputSchema`（4 负例）；`TestScriptRegistryBindsTransformAndBuildsArtifact`（正例） |
+| Predicate Script 输入 | inputSchema 必须描述全部业务参数 + 保留 `evidence` projection `{parameter: {refs: string[]}}`；每个参数 required；primitive 类型必须一致；额外属性拒绝；业务参数名 `evidence` 拒绝 | `TestPredicateScriptInputContract`（正例 + 4 负例） |
+| Evidence guarantee 归属 | `internal/sl16/evidence_guarantee.go`：每个 `evidence.requires` guarantee 必须在已声明依赖中解析到**唯一** `evidenceGuarantee` export；接受精确 export ID、`alias::exportId`、`alias.exportId`；owner 与 `manifest.files[]` 路径在 pinned snapshot 内存在；零匹配 / 多匹配 / 重复引用 fail-closed | `TestPredicateEvidenceGuaranteeLink`（3 种引用形式）、`TestPredicateEvidenceGuaranteeRejections`（unknown / unknown alias / ambiguous） |
+| Artifact 投影 | `skills[].scripts[]` 只含被引用 Script：精确脚本字节 + input/output G.4 Schema 闭包（确定性编号）+ entrypoint/purpose/sourcePath；`skills[].evidenceGuarantees[]` 记录 pred/参数/原始引用/dependency/export/owner/sourcePath；`dependencyClosure[].evidenceGuaranteeExports[]` 只含实际消费的 guarantee | `TestScriptRegistryBindsTransformAndBuildsArtifact`、`TestPredicateEvidenceGuaranteeLink`、`TestEvidenceArtifactSelfValidation` |
+| Manifest 自校验 / Verify | `/2` Schema 与 Go codec 校验 Script/Schema artifact 是 `compiledFiles`、source 在 `sourceFiles`、transform 必须有 outputSchema、predicate 不得有、evidence binding 与 closure 的 export/owner/sourcePath 一致；Verify 拒绝篡改的脚本字节 | `TestScriptArtifactSelfValidationAndTamper`、`TestEvidenceArtifactSelfValidation`、`TestBuildIsByteDeterministicAndVerifyRejectsTamper` |
+| 验证范围 | `validatedPasses` 增加 `ca-sl-1.6.0.script-registry`、`ca-sl-1.6.0.script-contract`、`ca-sl-1.6.0.predicate-evidence-guarantee-link`；`notValidated` 移除 `script-registry-binding` / `predicate-evidence-guarantee-link`，新增 `script-execution` | `TestScriptRegistryBindsTransformAndBuildsArtifact`（scope 断言） |
+
+本增量本地执行：
+
+```text
+GOWORK=off go test ./... -count=1   -> 全部包 PASS
+GOWORK=off go vet ./...             -> 退出 0
+gofmt -l <changed files>            -> 无输出
+```
+
+`/2` 新增字段是 **additive candidate**：`skills[].scripts[]`、`skills[].evidenceGuarantees[]`、`dependencyClosure[].evidenceGuaranteeExports[]` 以及 `script-source` / `script-schema` role。EC02 / SR-013 当前没有这些字段名，因此本增量只把它们记录为“待独立评审确认的候选”，不冻结、不宣称正式 Artifact。
+
+**明确未验证的边界：**
+
+- Host Script Runner 的执行、超时、outputSchema 运行期校验与 PredicateEvaluationResult 运行期语义不在 Compiler；`script-execution` 在 `notValidated`。
+- Evidence Descriptor 文件的 `authority` / `fact` / `scope` / `correlation` / `freshness` 业务语义由 Publisher / Owner 负责；Compiler 只证明 export identity、owner、sourcePath 与 pinned snapshot presence。`dependency-schema-keyword-validation` 仍在 `notValidated`。
+- transform arguments 的 SourcePath 目前覆盖 `context.` / `inputs.` / `<node>.<stage>.output` 的既有语义；Predicate Script 的 Schema-reference 参数只校验属性存在与 primitive 类型，不做跨 Schema 深度等值证明。
+
 ## 6. 明确不声称
 
-- 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
+- 不声称 SR-013 / SR-029 READY 或 APPROVE；本增量只达到 **READY_FOR_INCREMENTAL_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
 - 不声称 Compiler 3.0.0 已发布、G0 PASS 或产品合格。
 - 不声称 G0-06 / G0-07 有任何进展。
 - 不把 TEST_FIXTURE_ONLY 派生 manifest、本地 Owner 测试或本地 Python 互操作写成 CI 通过；CI 已实际执行的部分只按运行记录引用。
 - 不声称 Provider 私有/未发布资产已消费。
-- 不声称 Script Registry 输入 Schema 绑定或依赖 Package 的 Schema 关键字级验证已实现；二者在 `validationScope.notValidated` 中声明。
-- 不声称 Predicate Evidence 的 guarantee 归属 / Owner 链接已解析；`predicate-evidence-guarantee-link` 在 `notValidated` 中声明。
-- 不在独立复评确认前把 AC-013-02 记为 PASS；第三轮复评后已下调为 PARTIAL。
-- 不声称 Artifact /2 已冻结或 `contextBindings[]` 已定稿。
+- 不声称 Host Script 执行或 Script Runner 语义已由 Compiler 实现；`script-execution` 在 `notValidated` 中声明。
+- 不声称依赖 Package 的 Schema 关键字级验证已实现；`dependency-schema-keyword-validation` 在 `notValidated` 中声明。
+- 不声称 Evidence Descriptor 的业务语义（Authority / Scope / Correlation / Freshness）已由 Compiler 验证；Compiler 只解析 export identity / owner / sourcePath / snapshot presence。
+- 不在独立复评确认前把 AC-013-02 记为 PASS；当前状态为“实现完成，待独立复评”。
+- 不声称 Artifact /2 已冻结，或 `contextBindings[]` / `scripts[]` / `evidenceGuarantees[]` / `evidenceGuaranteeExports[]` 已定稿。
 
-## 7. 历史复评请求与最终定向复评
+## 7. 历史复评请求与当前增量复评
 
 ### 7.1 第七轮历史复评请求（已完成；仅供追溯，不作为当前待办）
 
@@ -274,16 +314,18 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 4. `tests/runtime` 作为 Compiler consumer 复核证据的边界已明确；ca-runtime 真实集成仍未执行，不将前者冒充后者。
 5. 24 项 Golden 仍按 12 PASS / 5 NOT_APPLICABLE_HOST / 7 BLOCKED_SR031 分类；Owner 私有包仍为 `SKIPPED / NOT_RUN`。
 
-### 7.2 当前最终定向复评范围
+### 7.2 本增量复评范围（PR #65，代码 Head `93c306b`）
 
-1. 确认 §3 的 AC-013-02 当前状态已同步第六、七轮独立复评：Runtime 重复输入 P1 已关闭；AC 仍为 PARTIAL，未满足项仅按实际未实现边界记录。
-2. 确认 §7.1 的历史请求已归档，不再被误读为当前待办。
-3. 确认 Compiler 实施证据入口不改变 SR-013 / SR-029 的独立设计评审状态。
-4. 保持 `tests/runtime` 与 ca-runtime 真实集成的证据边界、Golden 12/5/7 分类及 Owner `NOT_RUN` 状态。
-5. 不将 Artifact `/2`、`contextBindings[]`、Compiler 3.0.0 或相关 Provider / Package 的未冻结、未验收、未发布状态升级。
+1. CA-SL 1.6.0 §8.2 / §8.3 的 Script Registry 结构、file/entrypoint/purpose/Schema 规则是否被完整且不过度解释地实现。
+2. transform arguments 绑定 inputSchema 的诊断与失败边界是否与既有 Capability arguments 语义一致；Predicate Script 的 `evidence` projection 形状是否覆盖规范要求。
+3. `evidence.requires` 的三种 author 引用形式（精确 ID / `alias::exportId` / `alias.exportId`）是否应只保留一种；Evidence guarantee 的“归属”是否满足 AC-013-02，还是必须解析 Descriptor 业务语义。
+4. Artifact `scripts[]` / `evidenceGuarantees[]` / `dependencyClosure[].evidenceGuaranteeExports[]` 作为 additive candidate 的字段命名与形状是否可接受；是否应进入 EC02 / SR-013 后再冻结。
+5. 顶层 `def` 文本检查 entrypoint 的边界是否可接受，或必须引入 Python AST；以及 `script-execution` 继续留在 `notValidated` 是否足够。
+6. 保持 `tests/runtime` 与 ca-runtime 真实集成的证据边界、Golden 12/5/7 分类及 Owner `NOT_RUN` 状态；不将 Artifact `/2`、`contextBindings[]`、Compiler 3.0.0 或相关 Provider / Package 的未冻结、未验收、未发布状态升级。
 
 ## 8. 修订记录
 
 | 日期 | 修改前 Head | 章节 | 修改内容 | 原因 |
 |---|---|---|---|---|
+| 2026-12-01 | `93c306b185fc8fdcc68807c326bd905695e4c084` | 文档头、§1、§2、§3、§5.9、§6、§7、§8 | 在 PR #63 合并后的 `main@f14ab48` 上记录 Script Registry 与 Predicate Evidence guarantee 实施：registry/引用/参数/inputSchema/guarantee 链接、Artifact additive 字段、validationScope、测试与未验证边界；AC-013-02 改为“实现完成，待独立复评” | PR #63 合并时 AC-013-02 的剩余未实现项明确为 Script Registry 输入绑定与 Evidence guarantee 归属；本增量按独立实施 PR #65 收敛，不把实现当成独立复评 PASS |
 | 2026-12-01 | `2edf723c554211c712c7c54d9cc2c92334ea50ef` | §3、§7、§8 | 将 AC-013-02 当前状态同步至第六、七轮独立复评结论；明确 Runtime P1 已关闭而 AC 仍 PARTIAL 的未实现原因；将第七轮复评请求归档为历史记录并列出最终定向复评范围 | 最终定向复评发现活动 AC 表与后续评审记录时点不一致，且已完成请求仍显示为当前待办 |
