@@ -501,6 +501,82 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		]
 	}`
 
+	artifactManifestOAS3RequestSchema := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure", "ca-sl-1.6.0.oas3-request-schema-link"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [{
+			"dependencyId": "tgpp-common",
+			"stablePackageId": "urn:example:3gpp:common",
+			"version": "1.0.0",
+			"publisher": {"id": "urn:example:publisher:3gpp", "kind": "3gpp-common"},
+			"callableExports": [],
+			"schemaExports": [{"id": "urn:example:3gpp:SmContextCreateData", "dialect": "openapi-3.0"}]
+		}],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml", "skills/demo/schemas/req.schema.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/Ue"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestOAS3WithArtifactPath := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"artifactPath": "skills/demo/compiled/request-schema/g4/root.json",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/Ue"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
 	cases := []struct {
 		name       string
 		schema     string
@@ -528,6 +604,8 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"artifact manifest context bindings", "artifact-manifest", artifactManifestContextBindings, true},
 		{"artifact manifest scripts and evidence guarantees", "artifact-manifest", artifactManifestScriptsAndEvidence, true},
 		{"artifact manifest dialect/location mismatch", "artifact-manifest", artifactManifestDialectMismatch, false},
+		{"artifact manifest external OAS3 request schema", "artifact-manifest", artifactManifestOAS3RequestSchema, true},
+		{"artifact manifest external OAS3 resource with artifact path", "artifact-manifest", artifactManifestOAS3WithArtifactPath, false},
 		{"artifact manifest when source location", "artifact-manifest", artifactManifestWrongWhenSource, false},
 	}
 

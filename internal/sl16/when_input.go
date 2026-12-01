@@ -537,6 +537,17 @@ func (b *inputTypeBuilder) addNullableWrapper(wrapperName, path, sourcePath stri
 // CompileInputWhen compiles and guard-checks one when expression over the
 // Skill's validated local G.4 Request Schema.
 func CompileInputWhen(expression string, closure *RequestSchemaClosure, skillName string, source Ref) (*WhenProgram, []Diagnostic) {
+	inputFile, inputTypeName, fields, typeDiagnostics := buildInputType(closure, skillName)
+	if len(typeDiagnostics) > 0 {
+		return nil, typeDiagnostics
+	}
+	return compileInputWhenProgram(expression, source, inputFile, inputTypeName, fields)
+}
+
+// compileInputWhenProgram is the dialect-neutral tail shared by the local G.4
+// lowering and the external OpenAPI 3.0 lowering: guard rewriting, CEL type
+// check and deterministic program emission.
+func compileInputWhenProgram(expression string, source Ref, inputFile *descriptorpb.FileDescriptorProto, inputTypeName string, fields map[string]fieldInfo) (*WhenProgram, []Diagnostic) {
 	diagnostic := func(message string) []Diagnostic {
 		return []Diagnostic{{
 			Severity: "error", Phase: "C_STATIC", Code: "CEL_INVALID",
@@ -545,10 +556,6 @@ func CompileInputWhen(expression string, closure *RequestSchemaClosure, skillNam
 	}
 	if expression == "" {
 		return nil, diagnostic("when must be a non-empty CEL expression")
-	}
-	inputFile, inputTypeName, fields, typeDiagnostics := buildInputType(closure, skillName)
-	if len(typeDiagnostics) > 0 {
-		return nil, typeDiagnostics
 	}
 	eventDescriptor := eventFileDescriptor()
 	eventFile, err := protodesc.NewFile(eventDescriptor, nil)
@@ -585,7 +592,11 @@ func CompileInputWhen(expression string, closure *RequestSchemaClosure, skillNam
 	if checked.OutputType() != cel.BoolType {
 		return nil, diagnostic("when must have a statically boolean result")
 	}
-	return emitWhenProgram(expression, source, checked, []*descriptorpb.FileDescriptorProto{eventDescriptor, inputFile})
+	program, diagnostics := emitWhenProgram(expression, source, checked, []*descriptorpb.FileDescriptorProto{eventDescriptor, inputFile})
+	if program != nil {
+		program.InputReferenced = true
+	}
+	return program, diagnostics
 }
 
 func emitWhenProgram(expression string, source Ref, checked *cel.Ast, files []*descriptorpb.FileDescriptorProto) (*WhenProgram, []Diagnostic) {
