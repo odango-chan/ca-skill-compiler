@@ -867,6 +867,177 @@ func TestExternalRequestSchemaVerifyRejectsTamper(t *testing.T) {
 	}
 }
 
+// externalMultiDependencyContract combines a Capability dependency, a Host
+// Context Schema-only dependency and the external OpenAPI 3.0 requestSchema
+// dependency in one Skill. This is the merge path where the external closure
+// projection is appended next to the Capability and Context closures.
+const externalMultiDependencyContract = `dependencies:
+  mas: urn:example:mas
+  host-context: urn:connectionagent:ca:host-context
+  tgpp-common: urn:example:3gpp:common
+capabilities:
+  - mas.x
+contexts:
+  subject: host-context::urn:connectionagent:ca:context:subject:v1
+requestSchema: schemas/req.schema.yaml
+when: "has(input.requestType) && input.requestType == 'INITIAL_REQUEST'"
+`
+
+func TestExternalRequestSchemaMergesWithCapabilityAndContextDependencies(t *testing.T) {
+	procedure := `start: n1
+nodes:
+  n1:
+    operation:
+      capability: mas.x
+      arguments: {}
+      routes:
+        SUCCEEDED: SUCCEEDED
+`
+	files := assurancePackage(externalMultiDependencyContract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": procedure,
+		"skills/demo/schemas/req.schema.yaml":  externalRequestAlias,
+	})
+	request := buildRequestFromFiles(files)
+	masSnapshot := testSnapshot(t, "mas", "urn:example:mas", capabilityFixture(), "schemas/in.json", "schemas/out.json")
+	contextDependency := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": hostContextSchema}, hostContextExports())
+	externalDependency := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request.ResolvedDependencies = []api2.ResolvedDependency{
+		externalResolvedDependency(masSnapshot),
+		externalResolvedDependency(contextDependency),
+		externalResolvedDependency(externalDependency),
+	}
+
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("multi-dependency external build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
+		t.Fatalf("manifest invalid: %+v", diagnostics)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("verify failed: %+v", diagnostics)
+	}
+
+	if len(manifest.DependencyClosure) != 3 {
+		t.Fatalf("dependency closure = %+v", manifest.DependencyClosure)
+	}
+	byAlias := map[string]api2.Dependency{}
+	for _, dependency := range manifest.DependencyClosure {
+		byAlias[dependency.DependencyID] = dependency
+	}
+	mas, ok := byAlias["mas"]
+	if !ok || len(mas.CallableExports) != 1 || len(mas.SchemaExports) != 2 {
+		t.Fatalf("capability dependency closure = %+v", mas)
+	}
+	context, ok := byAlias["host-context"]
+	if !ok || len(context.CallableExports) != 0 || len(context.SchemaExports) != 1 {
+		t.Fatalf("context dependency closure = %+v", context)
+	}
+	external, ok := byAlias["tgpp-common"]
+	if !ok || len(external.CallableExports) != 0 || len(external.SchemaExports) != 2 {
+		t.Fatalf("external OAS3 dependency closure = %+v", external)
+	}
+	for _, export := range external.SchemaExports {
+		if export.Dialect != "openapi-3.0" {
+			t.Fatalf("external export dialect = %+v", export)
+		}
+	}
+
+	skill := manifest.Skills[0]
+	if len(skill.CapabilityBindings) != 1 || len(skill.ContextBindings) != 1 {
+		t.Fatalf("bindings = %+v / %+v", skill.CapabilityBindings, skill.ContextBindings)
+	}
+	if skill.RequestSchema == nil || skill.RequestSchema.RootDialect != "openapi-3.0" {
+		t.Fatalf("requestSchema = %+v", skill.RequestSchema)
+	}
+	if skill.When == nil || skill.When.ResolvedRequestSchemaLocation == nil ||
+		skill.When.ResolvedRequestSchemaLocation.DependencyID != externalAlias {
+		t.Fatalf("when metadata = %+v", skill.When)
+	}
+	if !containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-when-input-typing") {
+		t.Fatalf("validatedPasses = %+v", manifest.ValidationScope.ValidatedPasses)
+	}
+
+	second, secondResult := BuildFiles(request)
+	if !secondResult.Success {
+		t.Fatalf("second build failed: %+v", secondResult.Diagnostics)
+	}
+	for path, data := range artifact {
+		if string(second[path]) != string(data) {
+			t.Fatalf("multi-dependency build is not byte deterministic at %s", path)
+		}
+	}
+}
+
+func TestExternalRequestSchemaSharedAcrossTwoSkills(t *testing.T) {
+	// Two Skills pin the same external OAS 3.0 dependency; only one reads input.
+	// The artifact must keep one merged dependency entry and per-Skill when
+	// metadata, and the artifact-level input-typing pass must be claimed.
+	buildSkill := func(name, when string) map[string]string {
+		contract := "dependencies:\n  tgpp-common: urn:example:3gpp:common\nrequestSchema: schemas/req.schema.yaml\n"
+		if when != "" {
+			contract += "when: " + strconv.Quote(when) + "\n"
+		}
+		return map[string]string{
+			"skills/" + name + "/SKILL.md":                 "---\nname: " + name + "\ndescription: demo\n---\n",
+			"skills/" + name + "/assurance/contract.yaml":  contract,
+			"skills/" + name + "/assurance/procedure.yaml": minimalProcedure,
+			"skills/" + name + "/schemas/req.schema.yaml":  externalRequestAlias,
+		}
+	}
+	files := map[string][]byte{}
+	for _, skill := range []map[string]string{
+		buildSkill("reader-a", "has(input.requestType) && input.requestType == 'INITIAL_REQUEST'"),
+		buildSkill("reader-b", "event.type == 'nsmf.create-sm-context'"),
+	} {
+		for path, content := range skill {
+			files[path] = []byte(content)
+		}
+	}
+	request := buildRequestFromFiles(files)
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request.ResolvedDependencies = []api2.ResolvedDependency{externalResolvedDependency(snapshot)}
+
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("shared external dependency build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
+		t.Fatalf("manifest invalid: %+v", diagnostics)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("verify failed: %+v", diagnostics)
+	}
+	if len(manifest.DependencyClosure) != 1 {
+		t.Fatalf("shared dependency was not merged: %+v", manifest.DependencyClosure)
+	}
+	if len(manifest.Skills) != 2 {
+		t.Fatalf("skills = %+v", manifest.Skills)
+	}
+	byName := map[string]api2.SkillArtifact{}
+	for _, skill := range manifest.Skills {
+		byName[skill.Name] = skill
+	}
+	if byName["reader-a"].When == nil || byName["reader-a"].When.ResolvedRequestSchemaLocation == nil {
+		t.Fatalf("reader-a when metadata = %+v", byName["reader-a"].When)
+	}
+	if byName["reader-b"].When == nil || byName["reader-b"].When.ResolvedRequestSchemaLocation != nil {
+		t.Fatalf("reader-b event-only when claimed an input location: %+v", byName["reader-b"].When)
+	}
+	if !containsString(manifest.ValidationScope.ValidatedPasses, "ca-sl-1.6.0.oas3-when-input-typing") {
+		t.Fatalf("validatedPasses = %+v", manifest.ValidationScope.ValidatedPasses)
+	}
+}
+
 func TestExternalRequestSchemaArtifactSelfValidation(t *testing.T) {
 	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
 	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
