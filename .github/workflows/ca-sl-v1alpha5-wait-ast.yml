@@ -108,5 +108,37 @@ jobs:
           PUBLISHER_INTERFACE_PACKAGE: ${{ github.workspace }}/.publisher-package/interface
         run: go test ./tests/provider -run TestRealPublisherInterfacePackage -count=1 -v
 
+      # SR-031 interim bridge -> Compiler /2: the pinned ca-skills publisher
+      # derives a Schema-only Interface Package from its synthetic source bundle
+      # (the real 3GPP YAML is never redistributed), and the Compiler consumes it
+      # through the external OpenAPI 3.0 requestSchema root path. A consumable
+      # package is not SR-031 or Compiler product acceptance; no AC changes.
+      - name: Checkout pinned SR-031 bridge producer
+        uses: actions/checkout@v4
+        with:
+          repository: odango-chan/ca-skills
+          ref: 3bfaa3860e8f427793fa8a11bb1774db1f5355e9
+          path: .ca-skills
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build synthetic SR-031 Schema-only /2 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "PyYAML==6.0.2" "jsonschema==4.23.0"
+          # Same-directory-$ref synthetic fixture published by ca-skills; the real
+          # 3GPP YAML is never redistributed.
+          python -B .ca-skills/tests/sr031_compiler_bridge_fixture.py "$GITHUB_WORKSPACE/.sr031-package"
+
+      - name: Consume the SR-031 bridge package
+        env:
+          GOWORK: "off"
+          SR031_INTERFACE_PACKAGE: ${{ github.workspace }}/.sr031-package
+        run: go test ./tests/provider -run TestRealSR031SchemaOnlyPackage -count=1 -v
+
       - name: Diff check
         run: git diff --check
