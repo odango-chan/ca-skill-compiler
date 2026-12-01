@@ -115,8 +115,12 @@ GOWORK=off \
 
 When `ARTIFACT_HANDOFF_DIR` is also set, the gate writes the deterministic
 Build/Verify artifact tree plus a `provenance.json` for Runtime-side consumer
-tests (TEST_FIXTURE_ONLY handoff, not a Golden or release). CI uploads this as
-the `compiler-api2-artifact-handoff` artifact.
+tests (TEST_FIXTURE_ONLY handoff, not a Golden or release). `COMPILER_COMMIT`,
+when set, pins which Compiler contract commit produced the handoff (CI sets a
+fixed commit rather than the PR head, so comparison stays deterministic). CI
+uploads this as the `compiler-api2-artifact-handoff` artifact. The drift guard
+lives in the Runtime repository CI because `ca-runtime` is private and cannot be
+checked out from this public repository.
 
 Without both variables the test is **skipped / NOT_RUN**. The integration
 workflow builds both synthetic packages (pinned `ca-client-tools` +
