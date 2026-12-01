@@ -48,6 +48,9 @@
 | Compiler 3.0.0 official input gates（第八轮外部 OAS3 Head） | [46582198144](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198144) | `6014959` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
 | CA Skill Compiler integration acceptance（第八轮外部 OAS3 Head） | [46582198180](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198180) | `6014959` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity（含外部 OAS3 Build parity） |
 | Documentation integrity（第八轮外部 OAS3 Head） | [46582198096](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582198096) | `6014959` | success | Markdown 链接与公共文档索引 |
+| Compiler 3.0.0 official input gates（第八轮文档 Head） | [46582760878](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582760878) | `418ffb1` | success | 同上；本 Head 仅追加 CI 记录与复评范围文档 |
+| CA Skill Compiler integration acceptance（第八轮文档 Head） | [46582760892](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582760892) | `418ffb1` | success | 同上 |
+| Documentation integrity（第八轮文档 Head） | [46582760905](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46582760905) | `418ffb1` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates（第七轮测试补充 Head） | [46556941979](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556941979) | `0ef0009` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
 | CA Skill Compiler integration acceptance（第七轮测试补充 Head） | [46556942034](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942034) | `0ef0009` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
 | Documentation integrity（第七轮测试补充 Head） | [46556942081](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942081) | `0ef0009` | success | Markdown 链接与公共文档索引 |
