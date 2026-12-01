@@ -40,6 +40,27 @@
 
 结论：dry-run 资产在独立复核下满足发布就绪资料中的全部不变量；**仍是 dry-run（未发布）**。
 
+## 2.2 发布资产跨资产 E2E（本机 WSL，非 CI）
+
+用**两条 dry-run 的真实发布资产**做一次 CI 之外的端到端验证：
+
+- 输入：Compiler dry-run 的 `skillc2_v3.0.0-dry-run_linux_amd64`（artifact 46641006536）+ Provider dry-run 的 `ca-client-tools_interface_0.0.0.zip`（artifact 46648768409）+ SR-031 synthetic bridge package（interim，非发布物）；
+- 构造真实 `/2` BuildRequest（`apiVersion=connectionagent.io/compiler-build-request/2`，skill 声明 provider capability + `tgpp-common` external requestSchema root）；
+- 用 dry-run 发布的 `skillc2` 依次执行 `check`/`inspect`/`build`/`verify`：
+
+| 命令 | 结果 |
+|---|---|
+| `skillc2 check` | `success=true`、`diagnostics=[]`（BuildResult `/2`） |
+| `skillc2 inspect` | DependencyInspection `/2`：provider（3 capability / 3 callable / schema exports）与 tgpp-common 均被识别 |
+| `skillc2 build` | `success=true`；dependencyClosure 含 provider（observation callable + g4 schemas）与 tgpp-common（openapi-3.0 root export） |
+| `skillc2 verify` | `success=true` |
+| 产物 | `manifest.json`（`compiler-artifact/2`、`generator=ca-skill-compiler 3.0.0`、`languageTarget=v1.6.0`）+ compiled procedure/ingress-links/request-schema descriptor |
+| requestSchema descriptor | `rootDialect=openapi-3.0`，`rootLocation={dependencyId: tgpp-common, sourceFile: openapi-source/standard/root.yaml, pointer: #/components/schemas/Top}` |
+| digest/trust 扫描 | artifact 全树 `NO_DIGEST_KEYS` |
+| artifact SHA-256 | manifest `a7e0e230…`、ingress-links `ba008b3f…`、procedure `c5bd0216…`、descriptor `c29f15f7…` |
+
+结论：**发布形态的 Compiler 二进制确实能消费发布形态的 Provider `/2` 包**并生成真实 `/2` Artifact（含外部 OAS3 requestSchema 根）；这独立于 CI 的 `go test` 门禁，但仍不是 Runtime 执行验收，也不改变 AC 状态。
+
 ## 3. AC 真实状态（不得升级）
 
 | AC | 状态 | 说明 |
