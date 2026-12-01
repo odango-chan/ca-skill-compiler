@@ -254,6 +254,12 @@ func emitArtifactHandoff(t *testing.T, dir string, artifact map[string][]byte, m
 		"outputFiles":    manifest.OutputFiles,
 		"requestSchema":  manifest.Skills[0].RequestSchema,
 	}
+	// COMPILER_COMMIT pins which Compiler contract commit produced this handoff.
+	// CI sets it explicitly so the Runtime drift guard remains deterministic even
+	// though a pull-request run executes on the PR head commit.
+	if commit := strings.TrimSpace(os.Getenv("COMPILER_COMMIT")); commit != "" {
+		provenance["compilerCommit"] = commit
+	}
 	raw, err := json.MarshalIndent(provenance, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal handoff provenance: %v", err)

@@ -151,8 +151,11 @@ jobs:
           PUBLISHER_INTERFACE_PACKAGE: ${{ github.workspace }}/.publisher-package/interface
           SR031_INTERFACE_PACKAGE: ${{ github.workspace }}/.sr031-package
           # Also emit the deterministic artifact handoff consumed by the Runtime
-          # fixture gate (TEST_FIXTURE_ONLY evidence, not a Golden/release).
+          # fixture gate (TEST_FIXTURE_ONLY evidence, not a Golden/release). The
+          # pinned commit (not the PR head) identifies the contract that produced
+          # the handoff, so the Runtime drift guard stays deterministic.
           ARTIFACT_HANDOFF_DIR: ${{ github.workspace }}/artifact-handoff
+          COMPILER_COMMIT: 0e2c9d840b9e908e2b648ae9741a4df8515ce43e
         run: go test ./tests/provider -run TestCrossProducerAPIConsumptionLoop -count=1 -v
 
       - name: Upload the /2 artifact handoff
