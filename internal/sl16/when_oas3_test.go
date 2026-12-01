@@ -329,6 +329,55 @@ func TestOAS3WhenRejectsCELReservedPropertyName(t *testing.T) {
 	}
 }
 
+// FuzzExternalOAS3WhenTyping checks that arbitrary pinned OAS 3.0 Schema bytes
+// and arbitrary when expressions never panic and always produce a deterministic
+// BuildResult. The seed corpus covers the supported shapes; the fuzzer explores
+// malformed documents around them.
+func FuzzExternalOAS3WhenTyping(f *testing.F) {
+	seeds := []struct {
+		components string
+		when       string
+	}{
+		{`"Root": {"type": "object", "properties": {"a": {"type": "string"}}}`, `has(input.a) && input.a == "x"`},
+		{`"Root": {"type": "object", "required": ["a"], "properties": {"a": {"type": "integer", "nullable": true}}}`, `input.a != null && input.a > 0`},
+		{`"Root": {"anyOf": [{"type": "object", "properties": {"k": {"type": "string"}}}, {"type": "object", "properties": {"k": {"type": "string"}}}]}`, `has(input.k)`},
+		{`"Root": {"allOf": [{"type": "object", "properties": {"a": {"type": "string"}}}, {"type": "object", "properties": {"b": {"type": "integer"}}}]}`, `event.type == "x"`},
+		{`"Root": {"type": "array", "items": {"type": "string"}}`, `has(input.items)`},
+		{`"Root": {"type": "object", "properties": {"x": {"type": "object", "properties": {"y": {"type": "integer"}}}}}`, `input.x.y == 1`},
+		{`{"broken`, `input.`},
+		{`"Root": 5`, `event.type == null`},
+	}
+	for _, seed := range seeds {
+		f.Add(seed.components, seed.when)
+	}
+	f.Fuzz(func(t *testing.T, components, when string) {
+		snapshot := oas3WhenSnapshot(t, components)
+		request := oas3WhenRequest(t, when, snapshot)
+		first, firstResult := BuildFiles(request)
+		second, secondResult := BuildFiles(request)
+		if firstResult.Success != secondResult.Success {
+			t.Fatalf("build success is not deterministic: %v vs %v", firstResult.Success, secondResult.Success)
+		}
+		if len(firstResult.Diagnostics) != len(secondResult.Diagnostics) {
+			t.Fatalf("diagnostic count is not deterministic: %d vs %d", len(firstResult.Diagnostics), len(secondResult.Diagnostics))
+		}
+		if !firstResult.Success {
+			if len(first) != 0 {
+				t.Fatal("failed build returned artifact files")
+			}
+			return
+		}
+		if len(first) != len(second) {
+			t.Fatalf("artifact file set is not deterministic: %d vs %d files", len(first), len(second))
+		}
+		for path, data := range first {
+			if string(second[path]) != string(data) {
+				t.Fatalf("artifact bytes are not deterministic at %s", path)
+			}
+		}
+	})
+}
+
 func TestOAS3WhenUnsupportedSchemaFailsClosed(t *testing.T) {
 	cases := []struct {
 		name       string
