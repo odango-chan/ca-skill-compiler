@@ -41,9 +41,19 @@
 | 6 | Release notes 与资产命名确定 | 未定（见 §4 建议） |
 | 7 | Owner 门禁 CI 凭据（`OWNER_RELEASE_TOKEN`） | 未配置；真实 Owner 门禁仅在持资产机器执行（本机 PASS 已记录） |
 
+## 3.1 发布流水线（已入仓，fail-closed）
+
+`.github/workflows/compiler-3.0.0-release.yml` 已提供受保护的 Tag/Release 流水线：
+
+- 触发：`v3.0.*` tag push 或 workflow_dispatch（`dry_run` 默认 true、`confirm_release` 默认 false）；
+- 资产：`skillc2` linux/amd64、linux/arm64、darwin/arm64、windows/amd64（双构建 `cmp` 确定性校验）+ `skillc2-<tag>.wasm` + `wasm_exec-<tag>.js` + `ca-skill-compiler-contracts-2-<tag>.zip` + 资产级 `SHA256SUMS`；
+- 守卫：`contracts/2/contract-package.json.status != FROZEN` 时**拒绝发布**；contracts JSON 出现 digest/trust 字段时失败；
+- 当前（FREEZE_CANDIDATE）即使手动 `confirm_release=true` 也会 fail-closed；dry-run 只构建/上传 workflow artifact，不创建 Release。
+- 本机已模拟验证：四平台 native 双构建字节一致、WASM + wasm_exec 生成、contracts zip 生成、digest guard 0 命中、资产级 checksum 生成。
+
 ## 4. 建议 Release 步骤骨架（仅在授权后执行）
 
-1. 冻结确认：`contract-package.json.status` 更新（如新增 `FROZEN` 状态）并在 PR 中独立复评；
+1. 冻结确认：`contract-package.json.status` 更新（如新增 `FROZEN` 状态）并在 PR 中独立复评——发布流水线在 FROZEN 之前会拒绝发布；
 2. 版本与 tag：`v3.0.0`（annotated tag，指向最终 main SHA）；
 3. 资产：
    - `skillc2` linux/amd64、windows/amd64、darwin/arm64（`CGO_ENABLED=0`，`-trimpath -buildvcs=false`）；
