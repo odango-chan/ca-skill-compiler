@@ -115,6 +115,66 @@ func schemaPath(callable, suffix string) string {
 	return "schemas/" + lowered + "." + suffix + ".schema.json"
 }
 
+// ownerCapabilityFixture is one real Owner Capability together with the exact
+// input Schema export its Callable consumes.
+type ownerCapabilityFixture struct {
+	capability capabilityContract
+	inputRef   string
+	inputPath  string
+	required   []string
+}
+
+// requiredRootProperties returns the root `required` property names of one real
+// Owner input Schema. CA-SL 1.6.0 §5.3/§6.2 requires every Operation arguments
+// map to match the target Callable Input Schema, so the derived Procedure has to
+// bind exactly these properties.
+func requiredRootProperties(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read owner input schema %s: %v", path, err)
+	}
+	var document struct {
+		Type       string                     `json:"type"`
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatalf("decode owner input schema %s: %v", path, err)
+	}
+	if document.Type != "object" {
+		t.Fatalf("owner input schema %s is not an object", path)
+	}
+	required := append([]string{}, document.Required...)
+	sort.Strings(required)
+	for _, name := range required {
+		if _, ok := document.Properties[name]; !ok {
+			t.Fatalf("owner input schema %s declares required property %q without a Schema", path, name)
+		}
+	}
+	return required
+}
+
+// ownerInputName derives one Procedure-local input name that is unique per node.
+func ownerInputName(index int, property string) string {
+	sanitized := make([]rune, 0, len(property))
+	for _, r := range property {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+			sanitized = append(sanitized, r)
+		default:
+			sanitized = append(sanitized, '_')
+		}
+	}
+	return "in" + pad(index+1) + "_" + string(sanitized)
+}
+
+// ownerContextName derives the Host Context name that binds one Callable input
+// Schema export.
+func ownerContextName(index int) string {
+	return "c" + pad(index+1)
+}
+
 func TestRealOwner16Binding(t *testing.T) {
 	root := os.Getenv("OWNER_MAS_PACKAGE")
 	if root == "" {
@@ -178,7 +238,7 @@ func TestRealOwner16Binding(t *testing.T) {
 		}
 	}
 	// The catalog also carries the Runtime-internal Reconcile contract, which is
-// deliberately not Skill-facing and therefore not exported.
+	// deliberately not Skill-facing and therefore not exported.
 	if len(callables) < 22 {
 		t.Fatalf("owner tool-catalog callable count = %d", len(callables))
 	}
@@ -186,6 +246,7 @@ func TestRealOwner16Binding(t *testing.T) {
 	exports := []api2.Export{}
 	schemaPaths := map[string]bool{"manifest.json": true}
 	schemaByRef := map[string]string{}
+	fixtures := []ownerCapabilityFixture{}
 	for _, capability := range capabilities {
 		callable, ok := callables[capability.Callable]
 		if !ok {
@@ -202,14 +263,20 @@ func TestRealOwner16Binding(t *testing.T) {
 				InputSchemaRef: callable.InputSchemaRef, OutputSchemaRef: callable.OutputSchemaRef,
 			},
 		)
-		for ref, suffix := range map[string]string{callable.InputSchemaRef: "input", callable.OutputSchemaRef: "output"} {
-			path := schemaPath(capability.Callable, suffix)
+		inputPath := schemaPath(capability.Callable, "input")
+		outputPath := schemaPath(capability.Callable, "output")
+		for _, path := range []string{inputPath, outputPath} {
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
 				t.Fatalf("owner schema file missing for %s: %v", capability.Callable, err)
 			}
 			schemaPaths[path] = true
-			schemaByRef[ref] = path
 		}
+		schemaByRef[callable.InputSchemaRef] = inputPath
+		schemaByRef[callable.OutputSchemaRef] = outputPath
+		fixtures = append(fixtures, ownerCapabilityFixture{
+			capability: capability, inputRef: callable.InputSchemaRef, inputPath: inputPath,
+			required: requiredRootProperties(t, filepath.Join(root, filepath.FromSlash(inputPath))),
+		})
 	}
 	for ref, path := range schemaByRef {
 		exports = append(exports, api2.Export{Kind: "schema", ID: ref, Owner: "openamsm.smf.mas", Dialect: "g4", Path: path})
@@ -248,16 +315,49 @@ func TestRealOwner16Binding(t *testing.T) {
 		snapshotFiles = append(snapshotFiles, api2.SnapshotFile{Path: path, Bytes: data})
 	}
 
+	// CA-SL 1.6.0 §5.3/§6.2: every Operation arguments map must match the target
+	// Callable Input Schema. Each real Owner input Schema root is therefore bound
+	// as a Host Context Schema export, and every root `required` property is
+	// passed as its exact typed SourcePath (`context.<name>.<property>`) through a
+	// Procedure-local input.
 	contract := strings.Builder{}
-	contract.WriteString("dependencies:\n  mas: " + stableID + "\ncapabilities:\n")
+	contract.WriteString("dependencies:\n  mas: " + stableID + "\ncontexts:\n")
+	for index, fixture := range fixtures {
+		if len(fixture.required) == 0 {
+			continue
+		}
+		contract.WriteString("  " + ownerContextName(index) + ": mas::" + fixture.inputRef + "\n")
+	}
+	contract.WriteString("capabilities:\n")
 	for _, capability := range capabilities {
 		contract.WriteString("  - " + capability.ID + "\n")
 	}
 	procedure := strings.Builder{}
-	procedure.WriteString("start: n01\nnodes:\n")
-	for index, capability := range capabilities {
+	procedure.WriteString("start: n01\n")
+	inputNames := map[string]string{}
+	if len(fixtures) > 0 {
+		procedure.WriteString("inputs:\n")
+		for index, fixture := range fixtures {
+			for _, property := range fixture.required {
+				name := ownerInputName(index, property)
+				inputNames[ownerContextName(index)+"."+property] = name
+				procedure.WriteString("  " + name + ": context." + ownerContextName(index) + "." + property + "\n")
+			}
+		}
+	}
+	procedure.WriteString("nodes:\n")
+	for index, fixture := range fixtures {
 		id := "n" + pad(index+1)
-		procedure.WriteString("  " + id + ":\n    operation:\n      capability: " + capability.ID + "\n      arguments: {}\n      routes:\n        SUCCEEDED: SUCCEEDED\n")
+		procedure.WriteString("  " + id + ":\n    operation:\n      capability: " + fixture.capability.ID + "\n")
+		if len(fixture.required) == 0 {
+			procedure.WriteString("      arguments: {}\n")
+		} else {
+			procedure.WriteString("      arguments:\n")
+			for _, property := range fixture.required {
+				procedure.WriteString("        " + property + ": inputs." + inputNames[ownerContextName(index)+"."+property] + "\n")
+			}
+		}
+		procedure.WriteString("      routes:\n        SUCCEEDED: SUCCEEDED\n")
 	}
 
 	request := api2.BuildRequest{
