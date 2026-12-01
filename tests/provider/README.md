@@ -69,3 +69,29 @@ this gate for real (see `.github/workflows/ca-sl-v1alpha5-wait-ast.yml`).
 Passing this gate proves the Publisher package is **consumable**, not Provider
 2.0.0 accepted: `G0-06` stays MISSING until a released Provider package is
 consumed and independently accepted.
+
+## SR-031 interim Schema-only `/2` bridge (real Source Bundle path)
+
+`TestRealSR031SchemaOnlyPackage` consumes a Schema-only
+`connectionagent.io/interface-package/2` package derived by the pinned
+`ca-skills` SR-031 bridge (`scripts/sr031_schema_only_package.py`) from a built
+OpenAPI Source Bundle: one `schema` export selects the audited OpenAPI 3.0
+requestBody root via an exact `#/components/schemas/...` pointer, and every
+audited YAML document is declared in `files[]` byte-for-byte. The test links the
+external requestSchema root through the pinned snapshot and runs Check/Build/
+Verify (rootDialect, pinned resources, no digest, no original YAML in artifact
+outputs).
+
+```bash
+GOWORK=off SR031_INTERFACE_PACKAGE=/path/to/sr031-interface-package \
+  go test ./tests/provider -run TestRealSR031SchemaOnlyPackage -count=1 -v
+```
+
+Without `SR031_INTERFACE_PACKAGE` the test is **skipped / NOT_RUN**. The 3GPP YAML
+documents are not redistributed in this repository; the integration workflow
+builds the same package from the pinned `ca-skills` **synthetic fixture** and
+consumes it for real (`synthetic` bytes, real code path).
+
+This bridge is an **interim** consumer shape: it does not freeze an SR-031
+Source Bundle dependency kind, it is not SR-031 product acceptance, and it does
+not change AC-013-06/07.
