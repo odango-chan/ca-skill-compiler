@@ -38,6 +38,7 @@
 | 追踪 Issue | #62（OPEN） |
 | 合并基线（main） | `0edefe7`（#68 合并后）；串行合并顺序 #67 → #69 → #65 → #66 → #68 |
 | 合并提交 | #67 `6c315b3`、#69 `8c71882`、#65 `fe0aeb1`、#66 `0ddfc8b`（rebase head `8f9dc25`）、#68 `0edefe7`（rebase head `cc94c7a`） |
+| 跨仓基线（第十轮） | `ca-client-tools@a9d4fde`（Publisher `/2` 合并）、`ca-skills@8bae7fb`（SR-031 工具合并）、`ca-runtime@0a880e7`（`/2` 最小消费包合并）；均未发布 Release |
 | 独立复评 | #67 Review `6127560746`（APPROVE_FOR_MERGE）；#69 `6127561086`（APPROVE_FOR_MERGE）；#65×#66 联合复评 `6127596037`（PAIR_APPROVED_FOR_SERIAL_MERGE）+ #66 rebase 复审评论；#68 `6127596406`（APPROVE_FOR_MERGE）+ rebase 复审评论。全部 0 P1，P2 为非阻断整改项 |
 | CA-SL 正式输入 | `ca-sl-1.6.0` → `ce6301fd83f7e214044c7c13c3dcc400a6ec0b95` |
 | Owner 正式输入 | `owner-mas-1.6.0` → `989e064cc02d4851d1e334a226bbcfd37524d5a3` |
@@ -171,7 +172,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | CA-SL 1.6.0 正式语义消费 | PASS（语言本地范围；nullable 已完成，OAS3 子例归 AC-013-07） |
 | Owner 1.6.0 真实 Package 消费 | **PASS（本机真实资产，PR #67 修复后，见 §5.10 与本轮 §1.2）**；CI NOT_RUN（私有仓库无凭据） |
 | Provider 2.0.0 真实 Package 消费 | **TEST_FIXTURE_ONLY 可消费（PR #69）**；正式 Provider 2.0.0 Package / 验收 BLOCKED；G0-06 MISSING |
-| Publisher `/2` 原生输出 | **BLOCKED**：`ca-client-tools` 仍输出 `interface-package/v1alpha1` + `languageTarget=v1alpha5`；PR #68 只固定迁移差异（见 `contracts/2/PROVIDER-HANDOFF.md` §8），不是 Publisher 实现 |
+| Publisher `/2` 原生输出 | **IMPLEMENTED CANDIDATE（ca-client-tools #49 merged `a9d4fde`）**：只输出 `connectionagent.io/interface-package/2` + `languageTarget=connectionagent.io/v1.6.0`，`files[]{path}` 无 digest；pinned schema blob `f3ae1fd…` 与 Compiler `contracts/2` 逐 blob 相同；本机真实生成包经 Compiler main 构建的 `skillc2` check/build/verify PASS。**未发布 Release、非 Provider 2.0.0 验收、G0-06 仍 MISSING；Publisher CI 的 `/2` 链接门禁仍为 NOT_RUN**（无 Compiler release binary） |
 | 24 项 Golden 实际执行 | CI PASS（run 46380508488）：官方资产 + 摘要校验 + 逐字节溯源 + 12 项 Compiler 执行，其余 12 项 Host/Blocked 如实标注 |
 | Go/Python 互操作 | CI PASS（run 46380508488，CPython 3.14.6 / protobuf 7.36.2）；nullable 三态 9/9 + optional array 三态 6/6 |
 | Build/Verify 正反向 | PASS（含外部 OAS3 根与输入型 when 的 TEST_FIXTURE_ONLY 正反向；正式 SR-031 Golden 与 Provider 仍 BLOCKED） |
@@ -364,6 +365,18 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 - **P2 待整改项（非阻断）**：(1) #66 的 CI 证据表已在本节 §1.2 补齐；(2) validationScope 语境已按合并树更新（见 §3 AC-013-02）；(3) #66 §5.10 Owner 门禁状态已由本轮更新为 PASS（本机真实资产）；(4) `contracts/2` 的 `scripts[]`/`evidenceGuarantees[]` 等 additive candidate 仍需独立冻结评审。
 - 未升级任何 AC 为 PASS：AC-013-03 仍候选、AC-013-04/06 仍 PARTIAL、AC-013-07 仍 BLOCKED、AC-013-05 仍 BLOCKED；发布授权与 Compiler 3.0.0 Tag/Release 仍未发生。
 
+## 5.12 跨仓 `/2` 消费闭环状态（第十轮，2026-12-01）
+
+| 环节 | 状态 | 证据 | 未完成 / 边界 |
+|---|---|---|---|
+| Compiler 3.0.0 `/2` | 实现已合并 main `fe8d2f9`；#63/#65/#66/#67/#68/#69 均合并，独立复评留痕（0 P1） | 本文件 §1–§5.11；main 三 workflow CI success | 未创建 Tag、未发布 Release；AC 状态不升级 |
+| Publisher `/2` | **IMPLEMENTED CANDIDATE**，`ca-client-tools@a9d4fde` | 生成包无 digest；pinned schema blob 一致；本机 `TestCompiler2*` 2/2 PASS + 合并后 main 复测 PASS | 未发布 Provider 2.0.0 Release；G0-06 MISSING；CI 真实 `/2` 门禁 NOT_RUN |
+| Source Bundle（SR-031） | 发布工具 + 候选锁已合并 `ca-skills@8bae7fb` | 真实源快照 commit `dc83ccbf` + 四文件 blob/字节数核验；`--release` fail-closed 退出 1；3GPP 原件未入库 | 源锁未签认、锁格式仍提案、未发布 Bundle → AC-013-07 的 07a/07b/07g 仍 BLOCKED |
+| Runtime `/2` 消费 | 最小 fail-closed 消费包 + gap 分析已合并 `ca-runtime@0a880e7` | 新包测试 ok / vet clean；gap 分析列出 5 项 P1（无 `/2` 消费面、digest 冲突、无 manifest 自校验、无 Interface Package 消费、无 Context recovery） | RuntimeHost/ArtifactResolver 未接线；`scripts[]`/`evidenceGuarantees[]` 未冻结；无真实 artifact / live E2E → AC-013-03 仍候选 |
+| Skill Studio `/2` | 未开始（无独立 `/2` 实现仓库/进度） | — | 消费闭环缺口 |
+
+**结论**：`/2` 的"生产端（Compiler/Publisher）→ 源资产（SR-031，未发布）→ 消费端（Runtime，未接线）→ Studio（未开始）"尚未形成完整闭环；本文件不把上述任一环节写成 PASS。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
@@ -422,3 +435,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | `23bf335` | §3、§5、§5.10 | 新增 §5.10 Owner 1.6.0 门禁复现性审计：pinned 资产下 `tests/owner` 在 main/#65/#66/合并树上均 FAIL（`arguments: {}` vs required Callable inputs）；AC-029-10 与 Owner 门槛改为 NOT_REPRODUCED，待复评决定修正 fixture 或参数语义 | 既有文档"本地 PASS"不可复现，且 CI Owner 门禁 NOT_RUN 掩盖了该缺口；必须如实记录而不是继续沿用旧 PASS |
 | 2026-12-01 | `bfe3407` | §5.10 | 补记修复跟踪：CA-SL 1.6.0 §5.3/§6.2 已明确 arguments 必须匹配目标 Callable Input Schema，故修正 fixture 是唯一符合冻结规范的修法；独立修复 PR #67 已在 pinned 资产下复测 PASS，待复评合入后恢复"本地 PASS"表述 | 修复已存在时必须让证据文档指向它，避免复评误以为缺口仍待决定方案 |
 | 2026-12-01 | 第九轮（合并后） | DeepSeek Harness（lead） | 文档头、§1、§1.2、§3、§4、§5、§5.11、修订记录 | 记录 #67/#69/#65/#66/#68 串行合并（main `0edefe7`）、独立复评留痕与 0 P1 结论、合并后本机真实 Owner/Provider 门禁 PASS、三 workflow CI success；AC-029-10 由 NOT_REPRODUCED 更正为本机真实资产 PASS（CI NOT_RUN）；AC 状态不升级，发布未授权 | 关闭联合复评的 3 个 P2 文档项并固定合并证据时点；防止把合并/CI 写成 AC PASS | Compiler #65/#66/#67/#68/#69；Issue #62；§1.2 |
+| 2026-12-01 | 第十轮（跨仓） | DeepSeek Harness（lead） | §1、§5、§5.12、修订记录 | 记录跨仓并行落地：Publisher `/2` 原生输出（ca-client-tools #49 `a9d4fde`）、SR-031 Source Bundle 工具/候选锁（ca-skills #92 `8bae7fb`）、Runtime `/2` 最小消费包（ca-runtime #178 `0a880e7`）；Publisher 门槛由 BLOCKED 更正为 IMPLEMENTED CANDIDATE（仍未发布/未验收）；新增 §5.12 闭环状态表 | 把真实进展写入证据矩阵，同时保持 Release/Tag、Provider 2.0.0、AC-013-03/07 的阻塞状态 | Issue #62；ca-client-tools#45；ca-skills#92；ca-runtime#178 |
