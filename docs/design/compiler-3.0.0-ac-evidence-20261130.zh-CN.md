@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**READY_FOR_SIXTH_INCREMENTAL_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
+> 状态：**READY_FOR_SEVENTH_TARGETED_INDEPENDENT_REVIEW**；不改变 SR-013 / SR-029 状态，不构成 APPROVE，不表示已发布。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -25,6 +25,8 @@
 | 第五轮整改代码 Head | `302d914853b24f7ac46e3de02bf7e749558a9b34` |
 | 第五轮独立复评快照 Head | `5daa392c4744be06a520cb20422e85ed987b84c7`（NEEDS_REVISION，P1=1/P2=2） |
 | 第六轮整改代码 Head | `aa21ce3eb6f54c698bb4d813e88109cc2e031080` |
+| 第六轮独立复评快照 Head | `994af71`（Compiler Review：0 P1 / 2 P2；Next Review：0 P1 / 4 P2） |
+| 第七轮测试补充 Head（仅测试） | `0ef000951654ea8f4fae29be3437d7cab2712f84`（duplicate dialect 负例） |
 | 实施分支 | `feat/compiler-api2-contracts-20261130` |
 | 实施 PR | [Compiler #63](https://github.com/odango-chan/ca-skill-compiler/pull/63)（Draft；最终 Head 由 PR 字段固定） |
 | P1-05 独立实施入口 | [Compiler #64](https://github.com/odango-chan/ca-skill-compiler/issues/64) |
@@ -39,6 +41,9 @@
 
 | 工作流 | Run | Head | 结论 | 实际执行的步骤 |
 |---|---|---|---|---|
+| Compiler 3.0.0 official input gates（第七轮测试补充 Head） | [46556941979](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556941979) | `0ef0009` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
+| CA Skill Compiler integration acceptance（第七轮测试补充 Head） | [46556942034](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942034) | `0ef0009` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
+| Documentation integrity（第七轮测试补充 Head） | [46556942081](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46556942081) | `0ef0009` | success | Markdown 链接与公共文档索引 |
 | Compiler 3.0.0 official input gates（第六轮整改代码 Head） | [46554190255](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46554190255) | `aa21ce3` | success | 官方资产 + 24 Golden + Python 互操作；Owner step **skipped / NOT_RUN** |
 | CA Skill Compiler integration acceptance（第六轮整改代码 Head） | [46554190051](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46554190051) | `aa21ce3` | success | 全量 Go tests / vet、Native、WASM、CLI E2E、v1alpha5 parity、API2 Chromium Build+Inspect parity |
 | Documentation integrity（第六轮整改代码 Head） | [46554190227](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46554190227) | `aa21ce3` | success | Markdown 链接与公共文档索引 |
@@ -228,9 +233,21 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 
 | 复评项 | 整改 | 测试证据 |
 |---|---|---|
-| R5-P1-01 Runtime recovery 重复输入被静默覆盖 / 忽略 | `RecoverContextBindings()` 先调用 `ValidateArtifactManifest()`，再显式拒绝重复 pinned snapshot alias（与顺序无关）、同一 Skill 内任何重复 Context name（含完全相同的重复项）、重复 dependencyClosure entry；不再 last-one-wins 或按 dep/schema 相同而忽略 | `TestRuntimeRejectsDuplicatePinnedSnapshotAlias`（两种顺序）、`TestRuntimeRejectsDuplicateContextBinding`（identical / same-identity-different-pointer / different-path）、`TestRuntimeRejectsDuplicateDependencyClosure` |
+| R5-P1-01 Runtime recovery 重复输入被静默覆盖 / 忽略 | `RecoverContextBindings()` 先调用 `ValidateArtifactManifest()`，再显式拒绝重复 pinned snapshot alias（与顺序无关）、同一 Skill 内任何重复 Context name（含完全相同的重复项）、重复 dependencyClosure entry；不再 last-one-wins 或按 dep/schema 相同而忽略 | `TestRuntimeRejectsDuplicatePinnedSnapshotAlias`（两种顺序）、`TestRuntimeRejectsDuplicateContextBinding`（identical / same-identity-different-pointer / different-path / different-dialect 四子例）、`TestRuntimeRejectsDuplicateDependencyClosure` |
 | R5-P2-01 SR-013 AC 表时点落后 | Next SR-013 v0.2.53 把 AC-013-02 行更新为“第五轮整改完成，待本轮（第六轮）确认”，文档头与 SR 总索引同步 | Next PR #176；`docs/SR/SR-013` |
 | R5-P2-02 上游发布状态跨文档矛盾 | EC02 v0.2.28 / SR-004 v0.2.35 / SR-016 v0.3.45 / SR-030 v0.1.17 拆开表述：CA-SL 1.6.0 语言资产已发布；MAS Owner 1.6.0 Package 已发布（SR-025 整项仍 DRAFT）；Host Context Package 未发布；Compiler 3.0.0 / API `/2` 的正式 DTO、Manifest Golden、产品验收与 Release 未完成 | Next PR #176 |
+
+## 5.8 第六轮复评跟进（定向整改，代码 Head 仍为 `aa21ce3`）
+
+第六轮复评确认 Runtime P1 已关闭（0 P1），剩余为测试矩阵补强与 Next 文档同步。本轮只做定向跟进，不重开已关闭项。
+
+| 跟进项 | 处理 | 证据 |
+|---|---|---|
+| Runtime 重复 Context 缺 dialect 负例 | `TestRuntimeRejectsDuplicateContextBinding` 增加 same-identity / different-dialect 子例，与 pointer / path 子例并列 | `tests/runtime/consumer_test.go`；CI run 46556941979 / 46556942034 / 46556942081 |
+| SR-004 §4.1/§4.2 仍称 CA-SL 1.6.0 未发布 | Next SR-004 v0.2.36：Artifact 支持矩阵与设计依赖改为“语言 Schema/Profile/Golden 已发布；Compiler 3.0.0 / API `/2` 与 Bundle 未发布” | Next PR #176 |
+| SR 总索引 SR-013 旧轮次 | Next SR 总索引 v0.3.121：统一为“第六轮复评后 P1 已关闭，待第七轮定向复评确认” | Next PR #176 |
+| SR-013 引用 EC02 旧版本 | Next SR-013 v0.2.54 设计依据改为 EC02 v0.2.28；SR-016/SR-030 引用同步 | Next PR #176 |
+| 两个 PR 描述未更新 | PR #63 与 Next #176 描述重写为当前快照与评审时点 | GitHub PR #63 / #176 |
 
 ## 6. 明确不声称
 
@@ -246,8 +263,8 @@ EC02 §3.5 已冻结三态语义（Missing / Explicit Null / Value）与"wrapper
 
 ## 7. 复评请求（GPT-6.2 / GPT-6）
 
-1. R5-P1-01：`RecoverContextBindings` 先 `ValidateArtifactManifest`，再拒绝重复 pinned snapshot alias（两种顺序）、同一 Skill 任意重复 Context name（含完全相同的重复项）、重复 dependencyClosure entry，是否已消除 last-one-wins / 静默忽略。
-2. Next 文档：SR-013 v0.2.53 的 AC-013-02 时点、EC02 v0.2.28 / SR-004 v0.2.35 / SR-016 v0.3.45 / SR-030 v0.1.17 的发布状态拆分（CA-SL 语言已发布、MAS Owner Package 已发布且 SR-025 仍 DRAFT、Host Context 未发布、Compiler 3.0.0 / API `/2` 未发布）是否仍有跨文档矛盾。
-3. R4-P1-01～03 与 P1-10～P1-13、P2-10/11/13 是否确认保持关闭。
-4. `tests/runtime` 是否可作为 Runtime consumer pinned-export 复核证据；ca-runtime 仓真实集成仍为冻结前置。
+1. 第七轮只新增 `TestRuntimeRejectsDuplicateContextBinding` 的 dialect 子例，代码实现与 `aa21ce3` 相同；重复 Context 的 pointer / path / dialect / identical 四类负例是否已覆盖 Runtime 唯一性矩阵。
+2. Next PR #176 是否已消除第六轮 P2：SR-004 v0.2.36 §4.1/§4.2 的 CA-SL 发布状态、SR 总索引 v0.3.121 的轮次、SR-013 v0.2.54 对 EC02 v0.2.28 的引用，以及两个 PR 描述。
+3. R5-P1-01 与 R4-P1-01～03、P1-10～P1-13、P2-10/11/13 是否确认保持关闭，且本轮未引入新的运行时行为变化。
+4. `tests/runtime` 作为 consumer 复核证据的边界（ca-runtime 真实集成仍缺）是否继续可接受。
 5. 24 项 Golden 的 12/5/7 归属与 Owner `NOT_RUN` 边界是否继续可接受。
