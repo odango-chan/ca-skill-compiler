@@ -75,6 +75,28 @@ nodes:
 
 const capabilityContract = "dependencies:\n  mas: urn:example:mas\ncapabilities:\n  - mas.x\n"
 
+func TestCapabilityAmbiguousAcrossDependencies(t *testing.T) {
+	// EC02 §10.2 step 2: exactly one dependency package may export the Capability.
+	// Two declared packages exporting the same Capability id is ambiguous and must
+	// fail closed instead of silently selecting the first package.
+	contract := "dependencies:\n  mas-a: urn:example:mas-a\n  mas-b: urn:example:mas-b\ncapabilities:\n  - mas.x\n"
+	skill := checkedSkillWithProcedure(t, contract, `start: n1
+nodes:
+  n1:
+    operation:
+      capability: mas.x
+      arguments: {}
+      routes:
+        SUCCEEDED: SUCCEEDED
+`)
+	first := testSnapshot(t, "mas-a", "urn:example:mas-a", capabilityFixture(), "schemas/in.json", "schemas/out.json")
+	second := testSnapshot(t, "mas-b", "urn:example:mas-b", capabilityFixture(), "schemas/in.json", "schemas/out.json")
+	_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{first, second})
+	if !codes(diagnostics)["CAPABILITY_AMBIGUOUS"] {
+		t.Fatalf("ambiguous Capability export accepted: %+v", diagnostics)
+	}
+}
+
 func TestCapabilityStageConflictOnSecondUse(t *testing.T) {
 	skill := checkedSkillWithProcedure(t, capabilityContract, twoStageProcedure)
 	snapshot := testSnapshot(t, "mas", "urn:example:mas", capabilityFixture(), "schemas/in.json", "schemas/out.json")

@@ -97,6 +97,27 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 
 **状态：冻结候选（freeze candidate）**。正式冻结仍待独立复评。
 
+### 2.1 EC02 §10 中央设计一致性审计（2026-12-01）
+
+对 Next EC02 §10（Capability 静态链接与 Runtime Artifact v2 绑定）逐条对照 1.6.0 管线实现，供独立复评核对：
+
+| EC02 条款 | 要求 | 实现与证据 | 状态 |
+|---|---|---|---|
+| §10.2-1 | Capability 必须已列同一 Skill `Contract.capabilities` | `contract.go` 校验；`CAPABILITY_NOT_GRANTED` 测试 | 已实现 |
+| §10.2-2 | 依赖闭包中恰好一个 Package 导出该 Capability | `binding.go`；`CAPABILITY_UNRESOLVED` / `CAPABILITY_AMBIGUOUS`（本轮补 `TestCapabilityAmbiguousAcrossDependencies`） | 已实现 |
+| §10.2-3 | Capability 的 Callable membership 恰好 1 | `CAPABILITY_CALLABLE_CARDINALITY_INVALID` 测试 | 已实现 |
+| §10.2-4 | Callable 只归属一个 Skill-facing Capability | `CALLABLE_CAPABILITY_CARDINALITY_INVALID` 测试 | 已实现 |
+| §10.2-5 | Owner / ID / kind / Effect / Input·Output Schema 唯一一致 | `api2.ValidateInterfacePackage` + `CAPABILITY_SCHEMA_MISMATCH` / `CAPABILITY_BINDING_MISSING` | 已实现 |
+| §10.2-6 | operation / observation 与 kind、Effect 匹配 | `CAPABILITY_PHASE_KIND_MISMATCH` 测试 | 已实现 |
+| §10.2-7 | 复用 Schema closure / Evidence / Scope / Reconcile 校验 | Schema closure + Evidence guarantee link（PR #65）；Scope/Mutation/Reconcile 不属于 `/2` Compile 输入，Reconcile 无 export kind 可表达 | 实现 + 边界说明 |
+| §10.2-8 | 未使用的 Grant 报 `CAPABILITY_GRANT_UNUSED` | `procedure_check_test.go` | 已实现 |
+| §10.2 Schema-only | Schema-only Package 不产生 Capability/Callable，仍进入 Schema closure | AC-013-06 测试组 | 已实现 |
+| §10.3 | `capabilityBindings[]` 字段完整、Procedure 保留 `capabilityId` | `types.go` / manifest Schema / `ValidateArtifactManifest` 测试 | 已实现 |
+| §10.4 | 18 个稳定诊断 | 审计：18/18 由 1.6.0 管线发射，18/18 有单测（本轮补齐 `CAPABILITY_AMBIGUOUS`） | 已实现 |
+| §10.4 失败行为 | 错误返回完整诊断 + 空 OutputFiles，无部分 Artifact、无旧版 fallback | `failedResult` / legacy 拒绝测试 | 已实现 |
+| §10.5 | 无 digest/签名/Trust Registry；仅 1.6.0 | `contract_package_test.go`、api2 契约测试 | 已实现 |
+| §10.6 | contextBindings 不变量 + Runtime 恢复算法 | `tests/runtime`；ca-runtime 真实集成未执行 | 实现完成，Runtime 集成 BLOCKED |
+
 ## 3. 逐 AC 状态
 
 | AC | 状态 | 证据 | 未满足项 |
@@ -339,3 +360,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | `22f46fe` | §5.9 | 第二轮自评审：nullable 组合节点 / required-nullable / 对象与嵌套数组用例补齐、CEL 保留字属性名在 link 期拒绝、外部 OAS3 Artifact Verify 篡改矩阵（4 类） | 覆盖 07d 的类型化边界与 Build/Verify 反向，降低复评发现语义空洞的概率 |
 | 2026-12-01 | `f19d724` | §3、§5、§5.9 | 同步 AC-013-04 与门槛表：外部 OAS3 根/输入型 when 的 Build/Verify 正反向已执行（TEST_FIXTURE_ONLY）；正式 SR-031 OAS3 Golden 与 Provider 仍 BLOCKED | 实现与证据落地后不得继续写"OAS3 用例 BLOCKED"，但也不得把 fixture 证据写成正式 Golden |
 | 2026-12-01 | `76303b9` | §5.9 | 补多依赖/多 Skill 合并证据：外部 OAS3 closure 与 Capability / Host Context closure 合并、按 alias 去重与身份冲突 fail-closed；两个 Skill 共享同一外部依赖时的 closure 与 when 作用域 | 07g 的离线 Build/Verify 切片需要证明新的外部 closure 与既有 closure 合并路径无回归 |
+| 2026-12-01 | `7cc4a89` | §2.1 | 新增 EC02 §10 一致性审计表：逐条对照 link 算法、诊断、Artifact 字段、失败行为与不变量，并补齐唯一缺失单测的 `CAPABILITY_AMBIGUOUS` | 为独立复评提供中央设计到实现的逐条映射，避免"CI PASS 即设计一致"的误读 |
