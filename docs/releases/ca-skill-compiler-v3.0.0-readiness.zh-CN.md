@@ -1,0 +1,61 @@
+# CA Skill Compiler 3.0.0 / API `/2` 发布就绪资料（供 Tag/Release 授权使用）
+
+> 状态：**FREEZE_CANDIDATE / NOT_RELEASED / RELEASE_NOT_AUTHORIZED**。
+> 本文是 Tag/Release 授权前的证据与检查清单，不是发布声明；不创建 tag、不发布 Release、不宣称正式发布完成。
+> 基线：Compiler main `bcd219c`（含 #63/#65/#66/#67/#68/#69/#72/#74/#75/#76/#78/#79 全部合并）；契约 `contracts/2` 状态 `FREEZE_CANDIDATE`。
+
+## 1. 发布范围（3.0.0 / API `/2`）
+
+| 项 | 内容 |
+|---|---|
+| 语言目标 | `connectionagent.io/v1.6.0`（仅此一项；无 v1alpha5/Development 兼容路径） |
+| Compiler version | `3.0.0`（`internal/api2` 常量） |
+| 契约族 | `contracts/2/` 五份 Schema + `contract-package.json` + `README.md` + `PROVIDER-HANDOFF.md`：`compiler-build-request/2`、`compiler-build-result/2`、`compiler-dependency-inspection/2`、`compiler-artifact/2`、`interface-package/2` |
+| CLI | `skillc2`（`check/build/verify/inspect`）+ Native/WASM 构建 |
+| 文档 | `docs/design/compiler-3.0.0-ac-evidence-*.zh-CN.md`、AC-013-03 冻结输入包、本资料 |
+| 不包含 | Provider 2.0.0 / Owner / SR-031 / Runtime 的发布；任何 downstream 产品验收声明 |
+
+## 2. 验证矩阵（当前真实证据，基线 main `bcd219c` / 上一验证点 `38b9fae`）
+
+| 门禁 | 证据 | 状态 |
+|---|---|---|
+| 全量 Go 测试（真实资产） | `GOWORK=off OWNER_MAS_PACKAGE=… PROVIDER_RC_PACKAGE=… PUBLISHER_INTERFACE_PACKAGE=… SR031_INTERFACE_PACKAGE=… go test ./... -count=1` → 全 PASS（含 tests/owner 真实 Owner、tests/provider 三组、tests/runtime/interop/golden） | PASS（本机，2026-12-01） |
+| vet / Native build / WASM build | `go vet ./...` clean；`CGO_ENABLED=0 go build ./...`；`GOOS=js GOARCH=wasm go build ./cmd/skillc-wasm` | PASS（本机） |
+| CI official inputs | 官方 CA-SL 1.6.0 资产 + 24 Golden + Python 互操作；Owner step 依赖 `OWNER_RELEASE_TOKEN`（未配置时 NOT_RUN） | CI success；Owner step NOT_RUN |
+| CI integration acceptance | 全量 Go/vet、Native/WASM、CLI E2E、v1alpha5 parity、API2 Chromium parity + 跨仓 Publisher `/2` 消费 + SR-031 bridge 消费 + 跨生产者 loop + handoff 生成/上传 + Runtime fixture drift 前置 | CI success |
+| 跨仓：Publisher 原生 `/2` 包消费 | `tests/provider/TestRealPublisherInterfacePackage`（pinned ca-client-tools 生成包） | 本机 + CI PASS |
+| 跨仓：SR-031 bridge 消费 | `tests/provider/TestRealSR031SchemaOnlyPackage`（真实 3GPP bundle 本机；CI synthetic） | 本机 + CI PASS |
+| 跨仓：跨生产者 loop | `TestCrossProducerAPIConsumerLoop`（Publisher + SR-031 同一 Skill） | 本机 + CI PASS |
+| Compiler→Runtime handoff | CI artifact `compiler-api2-artifact-handoff`（provenance 固定 `COMPILER_COMMIT`）；Runtime CI `handoff-drift` PASS | 真实证据 |
+| 独立复评 | #67/#69/#65×#66/#68/#72/#74/#75/#76/#78 的 Review 留痕（0 P1）；#77 关闭（私有仓不可检出） | 已记录 |
+
+## 3. 发布前置条件（当前状态）
+
+| # | 条件 | 状态 |
+|---|---|---|
+| 1 | **AC-013-03 A 组字段冻结**（`contextBindings[]`、`requestSchema`） | **未决**（输入包已入仓 `docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`，待独立复评结论） |
+| 2 | `contracts/2` 状态由 `FREEZE_CANDIDATE` → 冻结（含版本/$id 策略） | 未决（依赖条件 1） |
+| 3 | B 组字段（`scripts[]`/`evidenceGuarantees[]`）处置 | 建议保持 additive（见冻结输入包 §3） |
+| 4 | Tag/Release 单独授权 | **未授权**（本轮不创建 tag/Release） |
+| 5 | Next SR-013 同步冻结/发布结论 | 未同步（依赖条件 1/2） |
+| 6 | Release notes 与资产命名确定 | 未定（见 §4 建议） |
+| 7 | Owner 门禁 CI 凭据（`OWNER_RELEASE_TOKEN`） | 未配置；真实 Owner 门禁仅在持资产机器执行（本机 PASS 已记录） |
+
+## 4. 建议 Release 步骤骨架（仅在授权后执行）
+
+1. 冻结确认：`contract-package.json.status` 更新（如新增 `FROZEN` 状态）并在 PR 中独立复评；
+2. 版本与 tag：`v3.0.0`（annotated tag，指向最终 main SHA）；
+3. 资产：
+   - `skillc2` linux/amd64、windows/amd64、darwin/arm64（`CGO_ENABLED=0`，`-trimpath -buildvcs=false`）；
+   - `skillc2.wasm` + `wasm_exec.js`（Go 版本与构建命令写入 release notes）；
+   - `contracts-2.zip`（五份 Schema + contract-package + README + HANDOFF，逐字节来自 tag）；
+   - `SHA256SUMS`（仅 **资产级** 校验和；Artifact/Interface Package 内容仍不得引入 digest 字段）；
+4. Release notes：引用本资料 §2 验证矩阵、AC 状态（不得把 PARTIAL/BLOCKED 写成 PASS）、跨仓门禁与已知限制；
+5. 发布后验证：从 tag 重新构建并重跑 §2 门禁；记录 run id 与 SHA。
+
+## 5. 明确不声称
+
+- 不声称 3.0.0 已发布或 API `/2` 已冻结；
+- 不声称 AC-013-03/04/06/07 或 G0-06 通过；
+- 不把 `FREEZE_CANDIDATE` 当作正式消费契约；
+- 不创建 Tag/Release（需单独授权）。
