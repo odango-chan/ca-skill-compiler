@@ -76,6 +76,20 @@
 
 结论：**发布形态 Compiler 二进制的输出与 Runtime CI 所消费/漂移守卫的 fixture 逐字节一致**——Compiler→Runtime 的 `/2` handoff 在"发布二进制"层面可复现，而不只是在源码测试层面。仍不构成 Runtime 产品验收，也不改变 AC-013-03 状态。
 
+## 2.4 发布形态 WASM 资产功能验证（Node，CI 之外）
+
+Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-dry-run.js`（artifact 46641006536）。在 Node（wasm_exec Go runtime）中加载发布 WASM，并用 §2.3 的同一份 3-Capability BuildRequest 调用其导出函数：
+
+| 调用 | 结果 |
+|---|---|
+| `skillc2Check(request)` | `connectionagent.io/compiler-build-result/2`、`success=true`、0 diagnostics |
+| `skillc2Build(request)` | `result.success=true`、4 个 artifact 文件 |
+| wasm 产物 `manifest.json` | SHA-256 `4910c634…` —— **与 Runtime fixture Git blob 完全一致**（与原生 CLI 输出相同） |
+| `skillc2Verify(request, files)` | 0 diagnostics |
+| `skillc2Inspect(request)` | `connectionagent.io/compiler-dependency-inspection/2`、0 diagnostics |
+
+结论：发布形态 WASM 资产可被 JS 宿主实际调用，且其 Build 输出与原生二进制/Runtime fixture 逐字节一致——为 Studio 未来以 WASM 方式消费 `/2` 提供可执行证据。仍不是 Runtime/Studio 产品验收，不改变 AC。
+
 ## 3. AC 真实状态（不得升级）
 
 | AC | 状态 | 说明 |
