@@ -236,6 +236,10 @@ func (b *oas3InputTypeBuilder) buildPlain(node *yaml.Node, sourcePath, path stri
 				b.addDiagnostic(sourcePath, entry[0], "external OAS3 property name must be a CEL field identifier: "+path)
 				return nil, true, false
 			}
+			if celReservedWord(name) {
+				b.addDiagnostic(sourcePath, entry[0], "external OAS3 property name is a CEL reserved word and cannot be read from when: "+name)
+				return nil, true, false
+			}
 			propertyPath := path + "." + name
 			propertyType, ok := b.build(entry[1], sourcePath, propertyPath)
 			if !ok {
@@ -409,6 +413,16 @@ func (b *oas3InputTypeBuilder) combineProperty(left, right oas3InputProperty, mo
 	}
 	return property, true
 }
+
+var celReservedWords = map[string]bool{
+	"true": true, "false": true, "null": true, "in": true, "as": true,
+	"break": true, "const": true, "continue": true, "else": true, "for": true,
+	"function": true, "if": true, "import": true, "let": true, "loop": true,
+	"package": true, "namespace": true, "return": true, "var": true, "void": true,
+	"while": true,
+}
+
+func celReservedWord(name string) bool { return celReservedWords[name] }
 
 func schemaList(node *yaml.Node, keyword string) []*yaml.Node {
 	value := child(node, keyword)

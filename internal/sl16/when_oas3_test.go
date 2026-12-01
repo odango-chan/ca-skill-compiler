@@ -267,6 +267,68 @@ func TestOAS3WhenSiblingKeywordsBesideComposition(t *testing.T) {
 	}
 }
 
+func TestOAS3WhenNullableCompositionAndRequirements(t *testing.T) {
+	// A nullable composed object keeps the three-state wrapper around the merged
+	// intersection.
+	nullableComposition := `"Root": {"type": "object", "properties": {"payload": {
+		"nullable": true,
+		"anyOf": [
+			{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}},
+			{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}}
+		]
+	}}}`
+	_, result := buildOAS3When(t, `has(input.payload) && input.payload == null`, nullableComposition)
+	if !result.Success {
+		t.Fatalf("nullable composition explicit-null test rejected: %+v", result.Diagnostics)
+	}
+	_, result = buildOAS3When(t, `has(input.payload) && input.payload != null && input.payload.kind == "x"`, nullableComposition)
+	if !result.Success {
+		t.Fatalf("nullable composition guarded read rejected: %+v", result.Diagnostics)
+	}
+	_, result = buildOAS3When(t, `has(input.payload) && input.payload.kind == "x"`, nullableComposition)
+	if result.Success || !containsCode(result.Diagnostics, "CEL_INVALID") {
+		t.Fatalf("nullable composition read without a null guard accepted: %+v", result)
+	}
+
+	// A required-but-nullable field is always present but still needs a non-null
+	// proof before its value is read.
+	requiredNullable := `"Root": {"type": "object", "required": ["note"], "properties": {"note": {"type": "string", "nullable": true}}}`
+	_, result = buildOAS3When(t, `input.note == null`, requiredNullable)
+	if !result.Success {
+		t.Fatalf("required nullable null comparison rejected: %+v", result.Diagnostics)
+	}
+	_, result = buildOAS3When(t, `input.note != null && input.note == "x"`, requiredNullable)
+	if !result.Success {
+		t.Fatalf("required nullable guarded read rejected: %+v", result.Diagnostics)
+	}
+	_, result = buildOAS3When(t, `input.note == "x"`, requiredNullable)
+	if result.Success || !containsCode(result.Diagnostics, "CEL_INVALID") {
+		t.Fatalf("required nullable value read without a null guard accepted: %+v", result)
+	}
+}
+
+func TestOAS3WhenArraysOfObjects(t *testing.T) {
+	components := oas3WhenRoot(`"list": {"type": "array", "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}}, "nullableItems": {"type": "array", "items": {"type": "object", "nullable": true, "properties": {"id": {"type": "string"}}}}, "matrix": {"type": "array", "items": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}}`)
+	for _, when := range []string{
+		`has(input.list) && size(input.list) == 0`,
+		`has(input.nullableItems) && size(input.nullableItems) > 0`,
+		`has(input.matrix) && size(input.matrix) > 0`,
+	} {
+		_, result := buildOAS3When(t, when, components)
+		if !result.Success {
+			t.Fatalf("array-of-object typing rejected (%s): %+v", when, result.Diagnostics)
+		}
+	}
+}
+
+func TestOAS3WhenRejectsCELReservedPropertyName(t *testing.T) {
+	components := `"Root": {"type": "object", "properties": {"true": {"type": "string"}}}`
+	_, result := buildOAS3When(t, `has(input.anything)`, components)
+	if result.Success || !containsCode(result.Diagnostics, "SCHEMA_INVALID") {
+		t.Fatalf("CEL reserved property name accepted: %+v", result)
+	}
+}
+
 func TestOAS3WhenUnsupportedSchemaFailsClosed(t *testing.T) {
 	cases := []struct {
 		name       string

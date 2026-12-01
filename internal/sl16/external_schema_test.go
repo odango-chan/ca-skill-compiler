@@ -797,6 +797,76 @@ func TestExternalRequestSchemaDuplicateSnapshotAliasRejected(t *testing.T) {
 	}
 }
 
+func TestExternalRequestSchemaVerifyRejectsTamper(t *testing.T) {
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractInputWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result.Diagnostics)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("clean external OAS3 artifact rejected: %+v", diagnostics)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(map[string][]byte) map[string][]byte
+	}{
+		{
+			name: "descriptor bytes",
+			mutate: func(files map[string][]byte) map[string][]byte {
+				path := "skills/demo/compiled/request-schema/descriptor.json"
+				files[path] = append([]byte{}, files[path]...)
+				files[path][0] = '{'
+				files[path] = append(files[path], ' ')
+				return files
+			},
+		},
+		{
+			name: "manifest root location",
+			mutate: func(files map[string][]byte) map[string][]byte {
+				manifest, err := api2.DecodeArtifactManifestJSON(files["manifest.json"])
+				if err != nil {
+					t.Fatalf("manifest decode: %v", err)
+				}
+				manifest.Skills[0].RequestSchema.RootLocation.Pointer = "#/components/schemas/Other"
+				raw, err := json.Marshal(manifest)
+				if err != nil {
+					t.Fatalf("manifest encode: %v", err)
+				}
+				files["manifest.json"] = raw
+				return files
+			},
+		},
+		{
+			name: "missing descriptor",
+			mutate: func(files map[string][]byte) map[string][]byte {
+				delete(files, "skills/demo/compiled/request-schema/descriptor.json")
+				return files
+			},
+		},
+		{
+			name: "unexpected file",
+			mutate: func(files map[string][]byte) map[string][]byte {
+				files["skills/demo/compiled/extra.json"] = []byte("{}")
+				return files
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tampered := map[string][]byte{}
+			for path, data := range artifact {
+				tampered[path] = append([]byte{}, data...)
+			}
+			tampered = tc.mutate(tampered)
+			if diagnostics := VerifyArtifact(request, tampered); len(diagnostics) == 0 {
+				t.Fatal("tampered external OAS3 artifact passed Verify")
+			}
+		})
+	}
+}
+
 func TestExternalRequestSchemaArtifactSelfValidation(t *testing.T) {
 	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
 	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)

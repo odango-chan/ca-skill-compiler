@@ -173,10 +173,12 @@ G.4 path (SR-013 07d): `anyOf` / `oneOf` expose a field only when every branch
 declares it with the same lowerable type (unconditional only when every branch
 requires it), `allOf` combines by intersection, `nullable: true` keeps the EC02
 three-state wrapper, optional fields need a `has()` guard, and a field whose type
-conflicts across branches fails closed. The Compiler still never copies, rewrites
-or projects the pinned document; the typing exists only in the generated
-descriptor. Such an Artifact lists `ca-sl-1.6.0.oas3-when-input-typing` in
-`validationScope.validatedPasses[]`.
+conflicts across branches fails closed. Property names must be CEL field
+identifiers and must not be CEL reserved words (`true`, `null`, `in`, …); both are
+rejected at link time instead of failing later in the CEL type check. The Compiler
+still never copies, rewrites or projects the pinned document; the typing exists
+only in the generated descriptor. Such an Artifact lists
+`ca-sl-1.6.0.oas3-when-input-typing` in `validationScope.validatedPasses[]`.
 
 The snapshot-less `Check` pass cannot type an external `input` reference, so it
 reports that boundary explicitly; Build and the snapshot-aware `CheckRequest` entry
