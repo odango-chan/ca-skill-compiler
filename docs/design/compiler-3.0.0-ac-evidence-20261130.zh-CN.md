@@ -391,6 +391,22 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 
 **结论**：`/2` 的"生产端（Compiler/Publisher）→ 源资产（SR-031，未发布）→ 消费端（Runtime，未接线）→ Studio（未迁移）"在**证据层面**已高度收敛（三条受保护发布路径 fail-closed 且 dry-run 可执行、发布资产独立复核、发布二进制跨资产/逐字节复现），但**仍未形成完整产品闭环**；本文件不把上述任一环节写成 PASS，也不宣称发布完成。
 
+## 5.13 最终全量验证扫描（第 30 轮，2026-12-01）
+
+在五仓当前 main 上做一次合并后的全量复验（各仓独立 worktree，真实资产/真实门禁）：
+
+| 仓 | main | 验证命令/范围 | 结果 |
+|---|---|---|---|
+| ca-skill-compiler | `e7586ab` | 真实资产全量 `go test ./... -count=1`（OWNER_MAS 真实包 + 旧 v1alpha1 candidate + 原生 `/2` 包 + SR-031 synthetic bridge） | 全部包 PASS（含 tests/owner、tests/provider 三组、tests/runtime/interop/golden） |
+| ca-skill-compiler | `e7586ab` | `go vet ./...`；`GOOS=js GOARCH=wasm go build ./cmd/skillc2-wasm` | vet clean；WASM build 成功 |
+| ca-client-tools | `99541d9` | 全仓 `go test ./... -count=1`（`CA_SKILLC2` = compiler main 构建的 skillc2） | 全部包 ok |
+| ca-client-tools | `99541d9` | `go vet ./...`；`go build ./...`；`generate`+`verify` `--version 2.0.0-rc.1` | vet/build clean；generate/verify exit 0 |
+| ca-runtime | `7b0520e` | `go test ./internal/deployment/compilerartifact -count=1`；`go vet` | ok；vet clean（full-repo 仍因私有 `nodus` 依赖 NOT_RUN，CI 同口径） |
+| ca-skills | `e9a5bf9` | `verify.py`、`verify_docs.py`、Wait/Ingress manifest、`verify_sr031_source_bundle.py`、sr-031 单测、publisher/docs 单测 | SOURCE_HYGIENE_PASS、DOC_STRUCTURE_PASS、两个 manifest PASS、SR-031 结构 gate PASS（audited byte-compare 按设计 NOT_RUN）、47 tests OK（1 skip）、其余单测 OK |
+| ca-skill-studio-demo | `9505e9f` | `npm ci` 后 `node --test tests/{docs-governance,interface-package-zip,interface-package-explorer}.test.mjs` | 23/23 pass（首次在无 `node_modules` 的新 worktree 中运行报 `ERR_MODULE_NOT_FOUND: yaml`，属环境未安装，不是缺陷；安装依赖后通过） |
+
+结论：五个仓的当前 main 在真实资产/依赖下均可复现全绿或按设计 NOT_RUN；不改变任何 AC/Release 状态。
+
 ## 6. 明确不声称
 
 - 不声称 SR-013 / SR-029 READY 或 APPROVE；只达到 **READY_FOR_FINAL_TARGETED_INDEPENDENT_REVIEW**。这是 Compiler 实施证据入口，不是 SR-013 / SR-029 的独立 SR 设计门禁，也不改变任何 SR 状态。
@@ -466,3 +482,4 @@ SR-013 AC-013-06 的剩余硬门槛是"Skill-owned requestSchema 引用已声明
 | 2026-12-01 | 第二十六轮（资产独立复核） | DeepSeek Harness（lead） | §5.12、修订记录 | 两条 dry-run artifact 独立脚本复核（SHA256SUMS 覆盖/哈希、0 digest、精确 layout、跨归档 interface 字节一致、runtime-bindings v2 $ref 可解析）→ RESULT: PASS；写入闭环矩阵 §2.1（#83 `8ca5e62`） | 不信任 workflow 输出的发布资产证据 | Compiler #83；Issue #62 |
 | 2026-12-01 | 第二十七轮（发布二进制跨资产 E2E） | DeepSeek Harness（lead） | §5.12、修订记录 | dry-run 发布 `skillc2` 消费 dry-run 发布 Provider `/2` 包 + SR-031 bridge：check/inspect/build/verify 全 success；产物 compiler-artifact/2 含 openapi-3.0 descriptor、无 digest；写入闭环矩阵 §2.2（#84 `41b0b0f`） | 在 CI 之外用发布形态产物验证跨资产消费 | Compiler #84；Issue #62 |
 | 2026-12-01 | 第二十八轮（逐字节复现 Runtime handoff） | DeepSeek Harness（lead） | §5.12、修订记录 | 发布二进制用 fixture pinned 快照字节重建 handoff，4/4 文件与 Runtime fixture Git blob SHA-256 一致；写入闭环矩阵 §2.3（#85 `6d31737`） | 闭合发布二进制 → Runtime fixture 链路；仍不构成产品验收 | Compiler #85；ca-runtime main `ce919a4`；Issue #62 |
+| 2026-12-01 | 第三十轮（最终全量验证） | DeepSeek Harness（lead） | §5.13、修订记录 | 五仓当前 main 全量复验：Compiler e7586ab（真实资产全量 PASS/vet/WASM）、Publisher 99541d9（全量/vet/build/generate+verify）、Runtime 7b0520e（consumer 包 ok/vet）、ca-skills e9a5bf9（全部结构 gate + 47 单测 OK/1 skip）、Studio 9505e9f（npm ci 后 23/23 单测） | 为收尾判断提供合并后真实环境的最终验证快照；不升级任何 AC、不表示发布 | Issue #62；各仓 main；§5.12 |
