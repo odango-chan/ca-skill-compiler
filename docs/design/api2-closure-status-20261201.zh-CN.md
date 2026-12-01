@@ -61,6 +61,21 @@
 
 结论：**发布形态的 Compiler 二进制确实能消费发布形态的 Provider `/2` 包**并生成真实 `/2` Artifact（含外部 OAS3 requestSchema 根）；这独立于 CI 的 `go test` 门禁，但仍不是 Runtime 执行验收，也不改变 AC 状态。
 
+## 2.3 发布形态二进制复现 Runtime 所消费的 handoff artifact（逐字节）
+
+在 §2.2 的基础上，用 **dry-run 发布的 `skillc2` 二进制** + **Runtime fixture 中已提交的 pinned 快照字节**（provider `2.0.0-rc.1`、tgpp-common）构造完整的 3-Capability BuildRequest，重新构建 handoff artifact：
+
+| 产物文件 | Runtime fixture 已提交 blob | released-binary 重建 | 结果 |
+|---|---|---|---|
+| `artifact/manifest.json` | `4910c634…` | `4910c634…` | **MATCH** |
+| `artifact/skills/demo/compiled/ingress-links.json` | `ba008b3f…` | `ba008b3f…` | **MATCH** |
+| `artifact/skills/demo/compiled/procedure.json` | `05f72931…` | `05f72931…` | **MATCH** |
+| `artifact/skills/demo/compiled/request-schema/descriptor.json` | `c29f15f7…` | `c29f15f7…` | **MATCH** |
+
+同时 `skillc2 build`/`verify` 均 `success=true`，dependencyClosure 解析到 provider `2.0.0-rc.1` 与 tgpp-common。
+
+结论：**发布形态 Compiler 二进制的输出与 Runtime CI 所消费/漂移守卫的 fixture 逐字节一致**——Compiler→Runtime 的 `/2` handoff 在"发布二进制"层面可复现，而不只是在源码测试层面。仍不构成 Runtime 产品验收，也不改变 AC-013-03 状态。
+
 ## 3. AC 真实状态（不得升级）
 
 | AC | 状态 | 说明 |
