@@ -113,6 +113,11 @@ GOWORK=off \
   go test ./tests/provider -run TestCrossProducerAPIConsumptionLoop -count=1 -v
 ```
 
+When `ARTIFACT_HANDOFF_DIR` is also set, the gate writes the deterministic
+Build/Verify artifact tree plus a `provenance.json` for Runtime-side consumer
+tests (TEST_FIXTURE_ONLY handoff, not a Golden or release). CI uploads this as
+the `compiler-api2-artifact-handoff` artifact.
+
 Without both variables the test is **skipped / NOT_RUN**. The integration
 workflow builds both synthetic packages (pinned `ca-client-tools` +
 `ca-skills`) and runs the loop for real. Passing it proves consumability of the

@@ -16,8 +16,10 @@ package provider
 // 2.0.0 acceptance, not SR-031 acceptance and not an AC PASS.
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -163,6 +165,9 @@ func TestCrossProducerAPIConsumptionLoop(t *testing.T) {
 	if diagnostics := sl16.VerifyArtifact(request, artifact); len(diagnostics) != 0 {
 		t.Fatalf("verify failed: %+v", diagnostics)
 	}
+	if handoffDir := os.Getenv("ARTIFACT_HANDOFF_DIR"); handoffDir != "" {
+		emitArtifactHandoff(t, handoffDir, artifact, manifest)
+	}
 
 	skill := manifest.Skills[0]
 	if len(skill.CapabilityBindings) != len(capabilities) {
@@ -212,4 +217,48 @@ func publisherSnapshotFiles(t *testing.T, root string, manifestBytes []byte, pkg
 		files = append(files, api2.SnapshotFile{Path: file.Path, Bytes: publisherReadFile(t, root, file.Path)})
 	}
 	return files
+}
+
+// emitArtifactHandoff writes the deterministic Build/Verify artifact tree plus a
+// provenance note. It exists so the Runtime consumer can be exercised against a
+// real Compiler-produced `/2` artifact. ARTIFACT_HANDOFF_DIR is never set in CI
+// by default; the emitted tree is TEST_FIXTURE_ONLY and must not be cited as a
+// Compiler Golden or product release evidence.
+func emitArtifactHandoff(t *testing.T, dir string, artifact map[string][]byte, manifest api2.ArtifactManifest) {
+	t.Helper()
+	artifactDir := filepath.Join(dir, "artifact")
+	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
+		t.Fatalf("create handoff artifact dir: %v", err)
+	}
+	paths := make([]string, 0, len(artifact))
+	for path := range artifact {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		target := filepath.Join(artifactDir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatalf("create handoff artifact subdir: %v", err)
+		}
+		if err := os.WriteFile(target, artifact[path], 0o644); err != nil {
+			t.Fatalf("write handoff artifact file: %v", err)
+		}
+	}
+	provenance := map[string]any{
+		"note":           "TEST_FIXTURE_ONLY: Compiler-produced /2 artifact handoff for the Runtime consumer; not a Compiler Golden, not a release.",
+		"apiVersion":     manifest.APIVersion,
+		"languageTarget": manifest.LanguageTarget,
+		"generator":      manifest.Generator,
+		"skills":         len(manifest.Skills),
+		"dependencies":   manifest.DependencyClosure,
+		"outputFiles":    manifest.OutputFiles,
+		"requestSchema":  manifest.Skills[0].RequestSchema,
+	}
+	raw, err := json.MarshalIndent(provenance, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal handoff provenance: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "provenance.json"), append(raw, '\n'), 0o644); err != nil {
+		t.Fatalf("write handoff provenance: %v", err)
+	}
 }
