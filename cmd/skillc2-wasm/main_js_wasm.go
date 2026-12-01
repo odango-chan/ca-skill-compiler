@@ -27,15 +27,11 @@ func respond(command string) js.Func {
 			if diagnostics := api2.ValidateBuildRequest(request); len(diagnostics) > 0 {
 				return resultJSON(api2.BuildResult{APIVersion: api2.BuildResultAPIVersion, Success: false, Diagnostics: diagnostics, DependencyClosure: []api2.Dependency{}, OutputFiles: []api2.OutputFile{}})
 			}
-			files := map[string][]byte{}
-			for _, file := range request.Files {
-				files[file.Path] = file.Bytes
-			}
-			_, diagnostics := sl16.Check(files)
-			result := api2.BuildResult{APIVersion: api2.BuildResultAPIVersion, Success: len(diagnostics) == 0, Diagnostics: []api2.Diagnostic{}, DependencyClosure: []api2.Dependency{}, OutputFiles: []api2.OutputFile{}}
-			for _, diagnostic := range diagnostics {
-				result.Diagnostics = append(result.Diagnostics, api2.Diagnostic{Severity: diagnostic.Severity, Phase: diagnostic.Phase, Code: diagnostic.Code, Path: diagnostic.Path, Line: diagnostic.Line, Column: diagnostic.Column, Message: diagnostic.Message})
-			}
+			// CheckRequest is snapshot-aware and mirrors the native `check` CLI, so
+			// an external OpenAPI 3.0 input-typed when is typed identically on both
+			// hosts instead of failing closed only in the WASM build.
+			_, diagnostics := sl16.CheckRequest(request)
+			result := api2.BuildResult{APIVersion: api2.BuildResultAPIVersion, Success: len(diagnostics) == 0, Diagnostics: diagnostics, DependencyClosure: []api2.Dependency{}, OutputFiles: []api2.OutputFile{}}
 			return resultJSON(result)
 		case "build":
 			artifact, result := sl16.BuildFiles(request)
