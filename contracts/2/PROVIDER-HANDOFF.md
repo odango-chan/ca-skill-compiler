@@ -190,3 +190,101 @@ produces an artifact. Relevant fail-closed codes:
 their `apiVersion` and schema `$id`, the `languageTarget` and the
 `FREEZE_CANDIDATE` status. `internal/api2/contract_package_test.go` fails if the
 index, the schemas or the Go constants disagree, or if a digest field appears.
+
+## 8. Migrating an existing `interface-package/v1alpha1` Publisher to `/2`
+
+This appendix records the **exact delta** a Publisher must implement to emit
+`connectionagent.io/interface-package/2`. It is derived from the frozen `/2`
+contract files in this directory and from the current Publisher output. The
+Compiler adds **no compatibility path**: a `/1`-era package is rejected at
+admission, so the Publisher must emit `/2` natively rather than translate at
+consume time.
+
+### 8.1 Current v1alpha1 output (observed)
+
+The `ca-client-tools` `provider-2.0.0-rc.1` staged package is still:
+
+```json
+{
+  "apiVersion": "connectionagent.io/interface-package/v1alpha1",
+  "packageId": "urn:wtlab:ca-client-tools:openamsm-sbi-interface",
+  "version": "2.0.0-rc.1",
+  "languageTarget": "connectionagent.io/v1alpha5",
+  "publisher": "ca-client-tools",
+  "dependencies": [],
+  "exports": [
+    {"kind": "CallableCatalog", "id": "...", "path": "tool-catalog.yaml"},
+    {"kind": "CapabilityCatalog", "id": "...", "path": "capabilities.json"},
+    {"kind": "Schema", "id": "urn:...", "path": "schemas/....json"}
+  ],
+  "files": [{"path": "capabilities.json", "sha256": "sha256:..."}]
+}
+```
+
+`tool-catalog.yaml` is `connectionagent.io/toolcatalog/v1alpha4`, the capability
+catalog is `capabilities.json` (`{capabilities:[{id,members:[{callableId}]}]}`),
+and the package itself carries a `TEST_FIXTURE_ONLY` marker stating that the
+Compiler `/2` Interface Package contract is not published. Compiler `/2` rejects
+this shape on every axis below.
+
+### 8.2 Required wire changes
+
+| v1alpha1 | `/2` | Notes |
+|---|---|---|
+| `apiVersion: connectionagent.io/interface-package/v1alpha1` | `connectionagent.io/interface-package/2` | exact string; any old value is `API_VERSION_MISMATCH` |
+| `languageTarget: connectionagent.io/v1alpha5` | `connectionagent.io/v1.6.0` | exact string; no v1alpha5 target exists |
+| `publisher: "<name>"` | `publisher: {"id": "urn:...", "kind": "owner\|provider\|host-context\|3gpp-common"}` | both fields required and validated |
+| `dependencies: []` | `dependencies: [{"alias": "...", "packageId": "urn:...", "version": "..."}]` | alias is the Skill-side dependency name |
+| `exports[].kind: "CallableCatalog"` | split into `capability` + `callable` exports | a catalog file is not an export identity in `/2` |
+| `exports[].kind: "CapabilityCatalog"` | `capability` exports with exactly one Callable membership | membership is the Callable export ID list |
+| `exports[].kind: "Schema"` | `schema` export with `{id, owner, dialect, path, pointer?}` | `dialect` is `g4` or `openapi-3.0`; `path` must be declared in `files[]`; `pointer` is an RFC 6901 fragment when the export selects a sub-Schema |
+| `files[].sha256` | `files[].path` only | `/2` defines no digest; an unknown field is rejected |
+| catalog `$ref`-style Schema references | exact Schema export `id`s in `inputSchemaRef` / `outputSchemaRef` | resolver uses export identity, not catalog paths |
+| Capability -> member list from `capabilities.json` | one `capability` export per Skill-facing Capability with `callables: [<callableId>]` | exactly one Callable per Capability, and each Callable claimed by exactly one Capability (`CAPABILITY_CALLABLE_CARDINALITY_INVALID` / `CALLABLE_CAPABILITY_CARDINALITY_INVALID`) |
+| ToolCatalog `kind: operation\|observation` | `callable.callableKind: operation\|observation` | `callable.effect` is `READ` or `MUTATION`; an observation must be `READ` |
+| — | `evidenceGuarantee` export `{id, owner, path}` | optional; required only when a Predicate `evidence.requires` link targets it. Not allowed in a Schema-only package |
+
+`owner` values are the contract authority (for example `urn:openamsm:smf:mas`),
+not the Publisher name. Every `id` is a stable identity chosen by the Publisher
+and never a catalog file path.
+
+### 8.3 Schema-only package (`/2` shape)
+
+The Host Context / 3GPP Common role is expressible only as a Schema-only `/2`
+package: at least one `schema` export, **zero** `capability` and `callable`
+exports, and no `evidenceGuarantee` export. It creates no Capability grant,
+Callable binding or Tool allowlist. A Schema-only package may back a Skill
+`Contract.contexts` entry, and (when the export is `openapi-3.0`) a Skill-owned
+`requestSchema` external root alias.
+
+### 8.4 Publisher self-check before hand-off
+
+1. Emit the manifest with the fields above under `additionalProperties: false`
+   semantics (no `sha256`, `digest`, `signature` or `trust` field anywhere).
+2. List every shipped file in `files[]`; the consumer rejects an undeclared
+   snapshot file (`DEPENDENCY_FILE_UNEXPECTED`) and a declared-but-missing file
+   (`DEPENDENCY_FILE_MISSING`).
+3. Make Capability/Callable membership bidirectional and unique, and resolve
+   every Callable `inputSchemaRef` / `outputSchemaRef` to a Schema export.
+4. Pin the package identity tuple `(packageId, version, publisher.id,
+   publisher.kind, languageTarget)`; the Compiler compares the full tuple and
+   nothing weaker.
+5. Run the Compiler as a consumer before publishing:
+
+   ```text
+   skillc2 inspect --request build-request.json   # dependency projection check
+   skillc2 check   --request build-request.json   # static admission
+   skillc2 build   --request build-request.json --out artifact/
+   ```
+
+   with the package supplied in `resolvedDependencies[].files[]`.
+
+### 8.5 What this appendix is not
+
+- It does not change the frozen `/2` contract, the CA-SL 1.6.0 language
+  contract, or any Artifact field.
+- It is not Provider 2.0.0 acceptance: a package that passes `Check` is
+  consumable, not qualified. G0-06 remains MISSING until the Provider release
+  exists and Compiler 3.0.0 consumes the real package.
+- It adds no Compiler-side compatibility path for `v1alpha1` or
+  `Development/v1alpha1`; those remain rejected.
