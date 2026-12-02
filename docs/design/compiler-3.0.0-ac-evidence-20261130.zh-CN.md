@@ -1,7 +1,7 @@
 # Compiler 3.0.0 / API `/2` — AC 证据矩阵与移交快照
 
 > 文档类型：实施证据矩阵（非设计权威、非发布声明）
-> 状态：**POST_MERGE_EVIDENCE（第 28 轮：Compiler 3.0.0 / API `/2` 收尾合并完成、三条受保护发布路径与发布二进制跨资产/逐字节复现证据齐备；仍未创建 Tag/Release、契约仍 FREEZE_CANDIDATE、不改变 SR-013 / SR-029 状态，不构成 AC PASS，不表示已发布）**。
+> 状态：**POST_MERGE_EVIDENCE（Compiler #92 merge `a31f3718`、Runtime #187 merge `f193039e`；Gate A 收档 `APPROVE_FOR_READY`、Gate B `READY_FOR_FREEZE`；Gate B Freeze PR OPEN / 未合并，main 契约仍 `FREEZE_CANDIDATE`；未创建 Tag/Release，不改变 SR-013 / SR-029 状态，不构成 AC PASS，不表示已发布）**。
 > 创建日期：2026-11-30
 > 全局评审范围：继承根目录 Agent.md 的 review_scope
 > 本文局部非目标：发布 Compiler 3.0.0、修改 SR 状态、把 NOT_RUN / BLOCKED 写成 PASS。
@@ -116,9 +116,9 @@
 
 `languageTarget=connectionagent.io/v1.6.0`；Compiler 版本 `3.0.0`；全部对象 `additionalProperties:false`；无 `sha256`/`digest`/签名；旧 v1alpha5 请求 fail-closed。Go DTO 与严格解码在 `internal/api2`；契约形状测试 14/14；DTO↔Schema 回环测试通过。`DependencyInspection /2` 已由 [`internal/sl16/inspect.go`](../../internal/sl16/inspect.go) 产生，并接入 `skillc2 inspect`；它区分 capability roots 与 schema-only closure。
 
-Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts/2/contract-package.json) 以机器可读清单列出五份契约的 `apiVersion`、`$id`、`languageTarget` 与 `FREEZE_CANDIDATE` 状态；[`contracts/2/PROVIDER-HANDOFF.md`](../../contracts/2/PROVIDER-HANDOFF.md) 说明 Publisher 必须产出什么、Compiler 会拒绝什么（含逐项诊断码）。[`internal/api2/contract_package_test.go`](../../internal/api2/contract_package_test.go) 对该清单、Schema `$id`、Go 常量与"无摘要机制"做 fail-closed 校验。
+Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts/2/contract-package.json) 以机器可读清单列出五份契约的 `apiVersion`、`$id`、`languageTarget` 与状态；Gate B Freeze PR 分支提议 `FROZEN`，但 main 在 PR 合并前仍保持 `FREEZE_CANDIDATE`。[`contracts/2/PROVIDER-HANDOFF.md`](../../contracts/2/PROVIDER-HANDOFF.md) 说明 Publisher 必须产出什么、Compiler 会拒绝什么（含逐项诊断码）。[`internal/api2/contract_package_test.go`](../../internal/api2/contract_package_test.go) 对该清单、Schema `$id`、Go 常量与"无摘要机制"做 fail-closed 校验。
 
-**状态：冻结候选（freeze candidate）**。正式冻结仍待独立复评。
+**状态：main 仍为 `FREEZE_CANDIDATE`；Gate B 已达 `READY_FOR_FREEZE`，Freeze PR OPEN / 未合并。PR 分支中的 `FROZEN` 是提议，不代表 main 已冻结。**
 
 ### 2.1 EC02 §10 中央设计一致性审计（2026-12-01）
 
@@ -141,7 +141,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 | §10.5 | 无 digest/签名/Trust Registry；仅 1.6.0 | `contract_package_test.go`、api2 契约测试 | 已实现 |
 | §10.6 | contextBindings 不变量 + Runtime 恢复算法 | `tests/runtime`；ca-runtime 真实集成未执行 | 实现完成，Runtime 集成 BLOCKED |
 
-> AC-013-03 冻结评审输入包（字段集合/语义边界/证据索引/待裁决问题）见 [ac-013-03-field-freeze-input-20261201.zh-CN.md](ac-013-03-field-freeze-input-20261201.zh-CN.md)；该文件是评审输入，不是冻结结论。
+> AC-013-03 冻结评审输入包见 [ac-013-03-field-freeze-input-20261201.zh-CN.md](ac-013-03-field-freeze-input-20261201.zh-CN.md)；Gate B 冻结提议与 SHA-256 输入快照见 [api2-contract-freeze-record-20261202.zh-CN.md](api2-contract-freeze-record-20261202.zh-CN.md)。
 
 ## 3. 逐 AC 状态
 
@@ -149,7 +149,7 @@ Provider 2.0.0 交付面：[`contracts/2/contract-package.json`](../../contracts
 |---|---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性，不重跑） | Next 固定归档 `39ccb00…`；Issue #102 | — |
 | AC-013-02 | **实现完成并已合入 main（PR #65 merge `fe0aeb1`）；独立复评已记录（联合复评 Review `6127596037`，0 P1；2 个 P2 待整改）；不自称 PASS** | `internal/sl16`：Contract/Procedure/Predicates 解析；when；G.4 校验与闭包；nullable lowering；SourcePath 逐层 presence 与 nonNull；阶段级 Producer 可用性；Predicate 本地 Schema 与 Evidence 校验；参数绑定与签名；**Script Registry（`scripts/manifest.yaml` 结构/file/entrypoint/purpose/inputSchema/outputSchema、引用绑定、transform 参数绑定、Predicate `evidence` projection）**；**`evidence.requires` → 依赖声明唯一 `evidenceGuarantee` export（owner/sourcePath/pinned snapshot）**；Artifact additive 字段 `skills[].scripts[]` / `skills[].evidenceGuarantees[]` / `dependencyClosure[].evidenceGuaranteeExports[]`；合并后 `validationScope` 已把 `script-registry` / `script-contract` / `predicate-evidence-guarantee-link` 移入 validatedPasses（`script-execution` 仍 notValidated）；24 项 Golden CI 实际执行 | AC-013-02 的剩余项转为正式发布证据（Compiler 3.0.0 Release / 产品验收）；本证据矩阵不把「已合并 + 复评通过」升级为 AC PASS，发布仍未授权 |
-| AC-013-03 | **冻结候选（Gate A 整改已落地，待定向复核）** | `contracts/2` 五份 Schema；`internal/api2` DTO/解码/校验；Interface Package 身份完整性；Schema-only 不变量；required / failed-result 闭合；Artifact `contextBindings[]` 为 Runtime 提供 name→export 映射，并自校验唯一 Schema 绑定 / closure dialect / RFC 6901 pointer；`tests/runtime` 以 Artifact 字节 + pinned snapshot 实施 **Manifest 自校验 + 重复 pinned alias / 重复 Context name / 重复 dependencyClosure fail-closed**、**完整 identity tuple（alias + stablePackageId + version + publisher）** 与 **按 Skill 作用域** 的 Context 复核 | 正式冻结需独立复评；下游 Provider 不得当作正式消费契约；真实 ca-runtime 集成测试仍未在 Runtime 仓执行 |
+| AC-013-03 | **Gate A APPROVE_FOR_READY；Gate B READY_FOR_FREEZE；Freeze PR OPEN / 未合并** | `contracts/2` 五份 Schema；Compiler #92 merge `a31f3718`；Runtime #187 merge `f193039e`；Gate B exact-head review 与 CI；真实 handoff 4/4 字节一致；A 组字段语义与 Compiler/Runtime 一致 | main 契约仍 `FREEZE_CANDIDATE`；Freeze PR 尚待最终复核/另行授权合并；下游 Provider 不得当作正式消费契约；Runtime 产品接线未执行 |
 | AC-013-04 | **PARTIAL** | `internal/sl16/build.go` Build/Verify；两次构建字节一致；篡改/缺文件/旧版本拒绝；CLI E2E；WASM；API2 Chromium **Build+Inspect** parity（run 46389049825）；Go→Python nullable 9/9 + optional array 6/6；**本轮新增外部 OAS3 根与输入型 when 的 Build/Verify 正反向（descriptor/manifest 篡改、缺文件、多余文件、`check` 三宿主一致）** | 正式 SR-031 OAS3 Golden 仍 BLOCKED；真实 Provider Package BLOCKED |
 | AC-013-05 | BLOCKED | — | 前置未全 + 无发布授权 |
 | AC-013-06 | **PARTIAL（Host Context 已实现；外部 OAS3 requestSchema 根别名 + CEL 输入类型推导已实施，待独立复评） / BLOCKED（SR-031 正式 3GPP Common Package + 正式输入）** | Host Context：Context → 精确 Schema export（含 Pointer/根 `$id` 规则）→ 完整 `$ref` 闭包 → Procedure.inputs；closure 只含实际引用 exports；空/evidence-only/混合 Package 拒绝；**依赖快照只解析 `manifest.files[]` 声明文件（P1-08）；OAS3 `file#/pointer` 跨文件 fragment 在 pinned 闭包内精确解析（P2-07）**；本轮新增：Skill-owned `requestSchema` 纯 `$ref` 别名 → 已声明依赖 alias → 精确 openapi-3.0 Schema export → pinned snapshot 内完整 OAS3 `$ref` 闭包 → Artifact `rootLocation`/`resources[]`/`dependencyClosure`；输入型 `when` 的类型推导（07d）已实现（Issue #64） | SR-030 正式 Host Context Package 未发布；SR-031 正式 3GPP Common Package 未发布；正式正例仍 TEST_FIXTURE_ONLY；依赖 Schema 关键字级验证由 Publisher 负责 |
