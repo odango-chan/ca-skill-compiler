@@ -2,20 +2,20 @@
 
 > 文档类型：**闭环状态盘点**，不是发布声明、不是 AC 批准、不是完成宣告。
 > 用途：把"完成标准（Compiler、Publisher、Source Bundle、Runtime、Skill Studio 形成完整 `/2` 消费闭环）"逐条映射到**当前真实证据**与**未完成项**，供总控判断还差什么。
-> 当前基线：Compiler main `a31f3718a4db44dfde75e22b821acd3afe3b267b`（Gate A PR #92 merge）；Publisher main `99541d9`；SR-031 main `e9a5bf9`；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`（Gate A PR #187 merge）；Studio main `9505e9f`。Gate B Freeze PR 尚未合并，main 契约状态仍为 `FREEZE_CANDIDATE`。
+> 当前基线：Compiler main `a31f3718a4db44dfde75e22b821acd3afe3b267b`（Gate A PR #92 merge）；Publisher main `99541d9`；SR-031 main `e9a5bf9`；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`（Gate A PR #187 merge）；Studio main `9505e9f`。Gate B Freeze PR #94 已合并（merge `deb3f31d4e5ccf3bb1568f4997371df40594a50a`），main `contracts/2.status=FROZEN`；未创建 Tag/Release。
 
 ## 1. 闭环边（谁 → 谁）状态
 
 | # | 闭环边 | 状态 | 真实证据 | 未完成 |
 |---|---|---|---|---|
-| 1 | Compiler 生成 `/2` Artifact | **Gate A / Gate B 实现已合并；冻结提议待合并** | `contracts/2` 五份 Schema；`internal/sl16` Build/Verify；Compiler #92 merge `a31f3718`；Gate B exact-head CI 与真实 handoff 证据见 Issue #62 | main 仍为 `FREEZE_CANDIDATE`；Compiler 3.0.0 未发布 |
+| 1 | Compiler 生成 `/2` Artifact | **Gate A / Gate B 契约冻结已合并** | `contracts/2` 五份 Schema；`internal/sl16` Build/Verify；Compiler #92 merge `a31f3718`；Gate B exact-head CI 与真实 handoff 证据见 Issue #62 | 契约已冻结；Compiler 3.0.0 尚未发布 |
 | 2 | Publisher → Compiler（原生 `/2` 包消费） | **双向真实 CI PASS + 发布流水线 dry-run 成功** | Publisher CI 检出 pinned Compiler 源码构建 `skillc2` 执行 `/2` 链接门禁（linux+windows）；Compiler CI 检出 pinned Publisher 生成原生 `/2` 包后 `TestRealPublisherInterfacePackage` PASS；Publisher release dry-run（`dry_run_ref=main`）真实 success（run 46648768409；artifact 12,066,679 B；`TestCompiler2CheckAcceptsGeneratedInterfacePackage`/`RejectsLegacyV1Alpha1Manifest` PASS；未发布） | Publisher 未发布；G0-06 未满足 |
 | 3 | Source Bundle → Compiler（interim bridge） | **真实数据 E2E + CI PASS** | ca-skills bridge（真实 3GPP bundle 本机）+ Compiler `TestRealSR031SchemaOnlyPackage`；CI 用 pinned synthetic 包真实执行 | 正式 SR-031 Bundle 未发布；interim 非冻结 wire |
 | 4 | Publisher + Source Bundle 同一 Skill | **CI/本机真实 PASS** | `TestCrossProducerAPIConsumptionLoop`（2 依赖、3 contexts、external OAS3 root；CI run 已记录） | 同上 |
 | 5 | Compiler → Runtime（Artifact handoff） | **真实 artifact + Runtime 消费 + 确定性 drift；Gate B consumer 修复已合并** | Compiler CI 上传 `compiler-api2-artifact-handoff`；Runtime `TestConsumeCompilerProducedArtifactHandoff`（linux+windows）；Runtime #187 merge `f193039e`；`handoff-drift` job `RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT` | RuntimeHost/ArtifactResolver 产品接线尚未实施 |
-| 6 | Runtime 消费 `/2`（产品接线） | **未实施（BLOCKED_ON_AC_013_03_FREEZE）** | consumer 包（decode/validate/Context/requestSchema 恢复）+ wiring 方案（ca-runtime PR #184，merged `ce919a4`）；Gate B consumer 修复已由 #187 合入 `f193039e`；Freeze PR 仍 OPEN | Freeze PR 正式合并/契约冻结生效；RuntimeHost/ArtifactResolver 接入；执行语义（when/scripts/evidence）边界仍未验收 |
+| 6 | Runtime 消费 `/2`（产品接线） | **未实施（Gate F Runtime 产品接线未授权/未启动）** | consumer 包（decode/validate/Context/requestSchema 恢复）+ wiring 方案（ca-runtime PR #184，merged `ce919a4`）；Gate B consumer 修复已由 #187 合入 `f193039e`；Freeze PR 仍 OPEN | 契约冻结已由 PR #94 merge `deb3f31d` 生效；RuntimeHost/ArtifactResolver 接入仍未实施；when/scripts/evidence 执行语义仍未验收 |
 | 7 | Skill Studio 消费 `/2` | **未实施（BLOCKED_EXTERNAL_INPUT）** | 只读迁移清单（Studio PR #310，M1–M13/S1–S6）；Issue #308 wait 条件 | `/2` 契约正式冻结/发布；迁移未授权 |
-| 8 | 发布/冻结闭环 | **Gate B READY_FOR_FREEZE；Freeze PR OPEN（未合并）** | Compiler #92 `a31f3718` 与 Runtime #187 `f193039e` 已串行合并；Gate B Freeze PR 提出冻结状态变更及八文件 SHA-256 记录；三条受保护发布流水线仍 fail-closed | main 仍为 `FREEZE_CANDIDATE`；Freeze PR 独立复核/另行授权合并；Gate C/D/E 发布授权；SR-031 Owner 签认 |
+| 8 | 发布/冻结闭环 | **Gate B FROZEN（PR #94 MERGED）** | Compiler #92 `a31f3718` 与 Runtime #187 `f193039e` 已串行合并；Gate B Freeze PR 提出冻结状态变更及八文件 SHA-256 记录；三条受保护发布流水线仍 fail-closed | main `contracts/2.status=FROZEN`；Gate C/D/E 发布授权与 SR-031 Owner 签认仍未完成 |
 
 ## 2. 受保护发布/冻结路径的真实验证
 
@@ -96,7 +96,7 @@ Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-
 |---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性） | 不重跑 |
 | AC-013-02 | 实现完成并合并 + 独立复评已记录；**非 PASS** | 剩余为正式发布证据 |
-| AC-013-03 | **Gate A APPROVE_FOR_READY；Gate B READY_FOR_FREEZE；Freeze PR OPEN（未合并）** | main `contracts/2` 仍为 `FREEZE_CANDIDATE`；真实 Runtime 产品接线未执行 |
+| AC-013-03 | **Gate A APPROVE_FOR_READY；Gate B FROZEN（PR #94 MERGED）** | 契约已冻结但 AC-013-03 产品验收未完成；真实 Runtime 产品接线未执行 |
 | AC-013-04 | PARTIAL | 正式 SR-031 Golden 仍 BLOCKED |
 | AC-013-05 | BLOCKED | 发布授权 |
 | AC-013-06 | PARTIAL | 正式 3GPP Common Package 未发布 |
@@ -106,8 +106,8 @@ Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-
 
 ## 4. "完整闭环"还差什么（按依赖顺序）
 
-1. Gate A A 组语义已获 `APPROVE_FOR_READY`，Gate B 已达 `READY_FOR_FREEZE`；当前 Freeze PR 仍 OPEN、未合并；
-2. 另行复核并授权合并 Freeze PR，随后同步 Next SR-013 §2/§5.5，才使 `contracts/2` 的 `FREEZE_CANDIDATE → FROZEN` 在 main 生效；
+1. Gate A A 组语义已获 `APPROVE_FOR_READY`，Gate B Freeze PR #94 已合并，main `contracts/2.status=FROZEN`；
+2. 同步 Next SR-013 §2/§5.5；Compiler 3.0.0、Provider 2.0.0、SR-031 发布仍各自需要授权与验收；
 3. 三处发布授权（任一顺序，均独立）：
    - Compiler 3.0.0 Tag/Release（执行已验证的 guarded pipeline）；
    - Provider 2.0.0 Release（设置 `PROVIDER_RELEASE_APPROVED`）；
