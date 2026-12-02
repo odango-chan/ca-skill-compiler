@@ -1,7 +1,7 @@
 # AC-013-03 字段冻结评审输入包（2026-12-01）
 
 > 文档类型：**冻结评审输入材料**，不是设计批准、不是冻结决定、不改变任何 AC 状态。
-> 状态：`GATE_A_REMEDIATED_PENDING_TARGETED_REREVIEW`（2026-12-02）。Gate A 独立复核结论为 NEEDS_REVISION；本文件已按八项裁决更新，对应 JSON Schema / Compiler / Runtime / 测试整改已落地。冻结结论仍只能由总控/独立复评给出；本文件不构成自批准，B 组 `scripts[]`/`evidenceGuarantees[]` 仍为 additive、不纳入本轮冻结。
+> 状态：`GATE_A_REMEDIATED_PENDING_TARGETED_REREVIEW`（2026-12-02；整改 PR：Compiler #90 `e84ff4d`、ca-runtime #186 `980ecb2`）。Gate A 独立复核结论为 NEEDS_REVISION；本文件已按八项裁决更新，对应 JSON Schema / Compiler / Runtime / 测试整改已落地。冻结结论仍只能由总控/独立复评给出；本文件不构成自批准，B 组 `scripts[]`/`evidenceGuarantees[]` 仍为 additive、不纳入本轮冻结。
 > 依据：`contracts/2`（`FREEZE_CANDIDATE`）、Compiler 3.0.0 实现（main `38b9fae`）、Runtime candidate consumer（`ca-runtime` main `93106dd`）、跨仓真实 CI 证据。
 > 局部非目标：发布 Compiler 3.0.0 / 冻结 SR-013 / 把候选字段用于生产契约。
 
