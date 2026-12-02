@@ -303,7 +303,8 @@
           "type": "string",
           "pattern": "^(#/.*)$"
         }
-      }
+      },
+      "description": "External OAS3 root location: dependencyId + package-relative sourceFile + RFC 6901 pointer. It carries no schemaId; if schema identity is ever added to the wire it must be added to the Schema, Compiler and Runtime together."
     },
     "schemaResource": {
       "oneOf": [
@@ -419,6 +420,14 @@
             "properties": {
               "rootLocation": {
                 "$ref": "#/$defs/g4Location"
+              },
+              "resources": {
+                "type": "array",
+                "maxItems": 8192,
+                "items": {
+                  "$ref": "#/$defs/g4Resource"
+                },
+                "description": "G.4 resources are local compiled artifact files and may be empty; the G.4 root itself lives in rootLocation.artifactPath."
               }
             }
           }
@@ -438,11 +447,21 @@
             "properties": {
               "rootLocation": {
                 "$ref": "#/$defs/oas3Location"
+              },
+              "resources": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8192,
+                "items": {
+                  "$ref": "#/$defs/oas3Resource"
+                },
+                "description": "The complete pinned OAS3 Schema closure, including the root location itself. Order has no business meaning but the Compiler must emit it deterministically; entries are unique by dependencyId + sourceFile + pointer."
               }
             }
           }
         }
-      ]
+      ],
+      "description": "Dialect-aware request Schema closure. G.4 roots live in compiled artifact files; OAS3 roots are external pinned references. resources follows rootDialect exactly: no mixed dialects are accepted."
     },
     "sourceRange": {
       "type": "object",
@@ -594,7 +613,8 @@
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Context name; unique inside the Skill."
         },
         "dependencyId": {
           "type": "string",
@@ -607,7 +627,8 @@
         "schemaId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 512
+          "maxLength": 512,
+          "description": "Exact Schema export id of the named dependency alias."
         },
         "dialect": {
           "enum": [
@@ -620,9 +641,11 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#|#/.*)$"
+          "pattern": "^(#|#/.*)$",
+          "description": "Optional. When present it must equal the dependency Schema export pointer exactly; an absent/empty pointer means the whole exported file root."
         }
-      }
+      },
+      "description": "One Context name to exact dependency Schema export binding. Context names must be unique inside one Skill; the same Schema export may be reused by more than one Context name (for example two roles sharing one Schema type)."
     },
     "scriptSchemaResource": {
       "type": "object",

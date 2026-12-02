@@ -779,7 +779,6 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			}
 		}
 		contextNames := map[string]bool{}
-		contextSchemaIDs := map[string]bool{}
 		for _, binding := range skill.ContextBindings {
 			if binding.Name == "" || binding.DependencyID == "" || binding.SchemaID == "" || !isURI(binding.StablePackageID) {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", skill.Name, "context binding identity is incomplete"))
@@ -788,12 +787,6 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "duplicate Context binding"))
 			}
 			contextNames[binding.Name] = true
-			if binding.SchemaID != "" {
-				if contextSchemaIDs[binding.SchemaID] {
-					diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.SchemaID, "the same Context Schema is bound to more than one Context name"))
-				}
-				contextSchemaIDs[binding.SchemaID] = true
-			}
 			if binding.Dialect != "g4" && binding.Dialect != "openapi-3.0" {
 				diagnostics = append(diagnostics, invalid("CONTEXT_SCHEMA_MISMATCH", binding.Name, "context binding dialect is invalid"))
 			}
@@ -919,6 +912,7 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", requestSchema.RootLocation.DependencyID, "OAS3 root dependency declares no openapi-3.0 Schema export"))
 				}
 				seenResources := map[string]bool{}
+				rootIncluded := false
 				for _, resource := range requestSchema.Resources {
 					if resource.Dialect != "openapi-3.0" || resource.DependencyID == "" || resource.SourceFile == "" || resource.Pointer == "" || resource.ArtifactPath != "" {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 resource must be an external pinned reference"))
@@ -926,6 +920,11 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 					}
 					if !strings.HasPrefix(resource.Pointer, "#/") || ValidatePath(resource.SourceFile) != nil {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a JSON Pointer"))
+					}
+					if resource.DependencyID == requestSchema.RootLocation.DependencyID &&
+						resource.SourceFile == requestSchema.RootLocation.SourceFile &&
+						resource.Pointer == requestSchema.RootLocation.Pointer {
+						rootIncluded = true
 					}
 					key := resource.DependencyID + "\x00" + resource.SourceFile + "\x00" + resource.Pointer
 					if seenResources[key] {
@@ -938,6 +937,11 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 					} else if !hasSchemaDialect(resourceDependency.SchemaExports, "openapi-3.0") {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.DependencyID, "OAS3 resource dependency declares no openapi-3.0 Schema export"))
 					}
+				}
+				if len(requestSchema.Resources) == 0 {
+					diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", skill.Name, "OAS3 requestSchema resources must contain the complete pinned closure including the root"))
+				} else if !rootIncluded {
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 requestSchema resources must include the root location"))
 				}
 			default:
 				diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "requestSchema rootDialect is invalid"))
@@ -961,12 +965,18 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			if when.RequestSchemaRef != "" {
 				if skill.RequestSchema == nil {
 					diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", when.SourcePath, "when references input but the Skill declares no requestSchema"))
-				} else if when.RequestSchemaRef != skill.RequestSchema.SourceRef {
-					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when requestSchemaRef does not match the Skill requestSchema"))
+				} else {
+					if when.RequestSchemaRef != skill.RequestSchema.SourceRef {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when requestSchemaRef does not match the Skill requestSchema"))
+					}
+					if when.ResolvedRequestSchemaLocation == nil {
+						diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", when.SourcePath, "when input reference requires resolvedRequestSchemaLocation"))
+					} else if !SameLocation(*when.ResolvedRequestSchemaLocation, skill.RequestSchema.RootLocation) {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must equal requestSchema.rootLocation"))
+					}
 				}
-				if when.ResolvedRequestSchemaLocation == nil {
-					diagnostics = append(diagnostics, invalid("SCHEMA_MISSING", when.SourcePath, "when input reference requires resolvedRequestSchemaLocation"))
-				}
+			} else if when.ResolvedRequestSchemaLocation != nil {
+				diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must be absent without a requestSchemaRef"))
 			}
 		}
 	}
@@ -976,4 +986,16 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 		}
 	}
 	return diagnostics
+}
+
+// SameLocation reports whether two dialect-aware locations are the exact same
+// wire location. Both Location values are closed by construction: a G.4
+// location carries artifactPath (+ optional schemaId) only, an OAS3 location
+// carries dependencyId + sourceFile + pointer only.
+func SameLocation(a, b Location) bool {
+	return a.ArtifactPath == b.ArtifactPath &&
+		a.SchemaID == b.SchemaID &&
+		a.DependencyID == b.DependencyID &&
+		a.SourceFile == b.SourceFile &&
+		a.Pointer == b.Pointer
 }

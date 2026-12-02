@@ -40,14 +40,23 @@ func TestArtifactContextBindingSelfValidation(t *testing.T) {
 		return manifest
 	}
 
-	duplicate := decode(t)
-	original := duplicate.Skills[0].ContextBindings[0]
-	duplicate.Skills[0].ContextBindings = append(duplicate.Skills[0].ContextBindings, api2.ContextBinding{
+	// Gate A item 2: one Schema export may back more than one Context name.
+	reuse := decode(t)
+	original := reuse.Skills[0].ContextBindings[0]
+	reuse.Skills[0].ContextBindings = append(reuse.Skills[0].ContextBindings, api2.ContextBinding{
 		Name: "other", DependencyID: original.DependencyID, StablePackageID: original.StablePackageID,
 		SchemaID: original.SchemaID, Dialect: original.Dialect, SchemaPath: original.SchemaPath,
 	})
-	if !hasAPICode(api2.ValidateArtifactManifest(duplicate), "CONTEXT_SCHEMA_MISMATCH") {
-		t.Fatal("two Context names bound to the same Schema were accepted")
+	if diagnostics := api2.ValidateArtifactManifest(reuse); hasAPICode(diagnostics, "CONTEXT_SCHEMA_MISMATCH") {
+		t.Fatalf("two Context names reusing the same Schema were rejected: %+v", diagnostics)
+	}
+
+	duplicateName := decode(t)
+	duplicate := duplicateName.Skills[0].ContextBindings[0]
+	duplicate.SchemaID = "urn:connectionagent:ca:context:other:v1"
+	duplicateName.Skills[0].ContextBindings = append(duplicateName.Skills[0].ContextBindings, duplicate)
+	if !hasAPICode(api2.ValidateArtifactManifest(duplicateName), "CONTEXT_SCHEMA_MISMATCH") {
+		t.Fatal("duplicate Context name inside one Skill was accepted")
 	}
 
 	dialect := decode(t)

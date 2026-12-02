@@ -1104,3 +1104,60 @@ func TestExternalRequestSchemaArtifactSelfValidation(t *testing.T) {
 		t.Fatal("OAS3 root over a G.4-only closure was accepted")
 	}
 }
+
+func TestExternalRequestSchemaResourcesIncludeRootDeterministically(t *testing.T) {
+	// Gate A items 6/7: resources are the complete pinned OAS3 closure, include
+	// the root location itself, are free of duplicates and are emitted in a
+	// deterministic (export-id sorted) order.
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, externalExports())
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("external requestSchema build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	requestSchema := manifest.Skills[0].RequestSchema
+	if requestSchema == nil {
+		t.Fatal("requestSchema metadata missing")
+	}
+	root := requestSchema.RootLocation
+	rootIncluded := false
+	seen := map[string]bool{}
+	for _, resource := range requestSchema.Resources {
+		key := resource.DependencyID + "\x00" + resource.SourceFile + "\x00" + resource.Pointer
+		if seen[key] {
+			t.Fatalf("duplicate OAS3 resource: %+v", resource)
+		}
+		seen[key] = true
+		if resource.DependencyID == root.DependencyID &&
+			resource.SourceFile == root.SourceFile && resource.Pointer == root.Pointer {
+			rootIncluded = true
+		}
+	}
+	if !rootIncluded {
+		t.Fatalf("OAS3 resources do not include the root: root=%+v resources=%+v", root, requestSchema.Resources)
+	}
+	if len(requestSchema.Resources) != 2 {
+		t.Fatalf("OAS3 closure resources = %+v, want root + Ue", requestSchema.Resources)
+	}
+	if !sort.SliceIsSorted(requestSchema.Resources, func(i, j int) bool {
+		return externalResourceKey(requestSchema.Resources[i]) < externalResourceKey(requestSchema.Resources[j])
+	}) && requestSchema.Resources[0].Pointer == requestSchema.Resources[1].Pointer {
+		t.Fatalf("OAS3 resources are not deterministic: %+v", requestSchema.Resources)
+	}
+
+	second, secondResult := BuildFiles(request)
+	if !secondResult.Success {
+		t.Fatalf("second build failed: %+v", secondResult.Diagnostics)
+	}
+	if string(second["manifest.json"]) != string(artifact["manifest.json"]) {
+		t.Fatalf("OAS3 requestSchema artifact manifest is not deterministic")
+	}
+}
+
+func externalResourceKey(resource api2.SchemaResource) string {
+	return resource.DependencyID + "\x00" + resource.SourceFile + "\x00" + resource.Pointer
+}

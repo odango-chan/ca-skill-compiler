@@ -535,6 +535,11 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 					"dialect": "openapi-3.0",
 					"dependencyId": "tgpp-common",
 					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData"
+				}, {
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
 					"pointer": "#/components/schemas/Ue"
 				}]
 			}
@@ -577,6 +582,97 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
+	artifactManifestOAS3ResourcesEmpty := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData"
+				},
+				"resources": []
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestOAS3ResourcesG4 := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData"
+				},
+				"resources": [{
+					"dialect": "g4",
+					"artifactPath": "skills/demo/compiled/request-schema/g4/root.json"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestG4ResourcesOAS3 := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "g4",
+				"rootLocation": {"artifactPath": "skills/demo/compiled/request-schema/g4/root.json"},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/Ue"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
 	cases := []struct {
 		name       string
 		schema     string
@@ -605,6 +701,9 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"artifact manifest scripts and evidence guarantees", "artifact-manifest", artifactManifestScriptsAndEvidence, true},
 		{"artifact manifest dialect/location mismatch", "artifact-manifest", artifactManifestDialectMismatch, false},
 		{"artifact manifest external OAS3 request schema", "artifact-manifest", artifactManifestOAS3RequestSchema, true},
+		{"artifact manifest external OAS3 resources may not be empty", "artifact-manifest", artifactManifestOAS3ResourcesEmpty, false},
+		{"artifact manifest OAS3 root rejects G.4 resource", "artifact-manifest", artifactManifestOAS3ResourcesG4, false},
+		{"artifact manifest G.4 root rejects OAS3 resource", "artifact-manifest", artifactManifestG4ResourcesOAS3, false},
 		{"artifact manifest external OAS3 resource with artifact path", "artifact-manifest", artifactManifestOAS3WithArtifactPath, false},
 		{"artifact manifest when source location", "artifact-manifest", artifactManifestWrongWhenSource, false},
 	}

@@ -4,9 +4,11 @@ package sl16
 //
 // Contract.contexts is the only author entry that may bring a Host Context
 // Schema-only Interface Package into the dependency closure. A Context must
-// reference an exact Schema export of an already declared dependency alias; the
-// same Schema may not be declared twice, and Procedure.inputs must bind an
-// exact context SourcePath that exists in the exported Schema.
+// reference an exact Schema export of an already declared dependency alias.
+// Context names must be unique inside one Skill; the same Schema export may be
+// bound by more than one Context name (for example `requester` and `recipient`
+// legitimately share one Schema type), and Procedure.inputs must bind an exact
+// context SourcePath that exists in the exported Schema.
 //
 // A Schema-only Package (zero Capability and zero Callable exports) is a legal
 // context dependency. No synthetic Capability or Callable is ever created.
@@ -50,7 +52,6 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 
 	bindings := []ContextBinding{}
 	names := map[string]bool{}
-	schemaIDs := map[string]bool{}
 	for _, context := range ordered {
 		if !celIdentifier.MatchString(context.Name) {
 			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", context, skill.Contract.Path,
@@ -63,11 +64,6 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 			continue
 		}
 		names[context.Name] = true
-		if schemaIDs[context.SchemaID] {
-			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_MISMATCH", context, skill.Contract.Path,
-				"the same Context Schema is declared more than once: "+context.SchemaID))
-			continue
-		}
 		if !declared[context.Alias] {
 			diagnostics = append(diagnostics, contextDiagnostic("CONTEXT_SCHEMA_UNDECLARED", context, skill.Contract.Path,
 				"Context references an undeclared dependency alias: "+context.Alias))
@@ -106,7 +102,6 @@ func linkContexts(skill *CheckedSkill, resolved []resolvedSnapshot) ([]ContextBi
 				"Context Schema export id does not match the selected Schema root $id: "+context.SchemaID+" != "+rootID))
 			continue
 		}
-		schemaIDs[context.SchemaID] = true
 		bindings = append(bindings, ContextBinding{
 			Name: context.Name, DependencyID: context.Alias,
 			StablePackageID: candidate.snapshot.StablePackageID,

@@ -232,11 +232,6 @@ func TestContextBindingRejections(t *testing.T) {
 			wantCode: "CONTEXT_SCHEMA_MISMATCH",
 		},
 		{
-			name:     "duplicate schema declaration",
-			contract: "dependencies:\n  host-context: urn:connectionagent:ca:host-context\ncontexts:\n  subject: host-context::" + hostContextSubjectID + "\n  other: host-context::" + hostContextSubjectID + "\n",
-			wantCode: "CONTEXT_SCHEMA_MISMATCH",
-		},
-		{
 			name:     "publisher mismatch",
 			contract: contextContract,
 			modify: func(snapshot *Snapshot) {
@@ -663,5 +658,59 @@ nodes:
 	_, _, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
 	if !codes(diagnostics)["DEPENDENCY_FILE_UNEXPECTED"] {
 		t.Fatalf("undeclared snapshot file was reachable by $ref: %+v", diagnostics)
+	}
+}
+
+func TestContextBindingAllowsSchemaReuseAcrossContextNames(t *testing.T) {
+	// Gate A item 2: Context name is the value/context entry identity, not the
+	// Schema type identity. Two Context names may legitimately reuse one Schema
+	// export; only Context names must be unique inside a Skill.
+	contract := contextContract + "  peer: host-context::" + hostContextSubjectID + "\n"
+	snapshot := contextSnapshot(t, hostContextPublisher(), "2.0.0",
+		map[string]string{"subject.schema.json": hostContextSchema}, hostContextExports())
+	skill := contextSkill(t, contract, contextProcedure, nil)
+	_, contexts, _, diagnostics := LinkCapabilities(skill, []Snapshot{snapshot})
+	if len(diagnostics) != 0 {
+		t.Fatalf("Schema reuse across Context names was rejected: %+v", diagnostics)
+	}
+	if len(contexts) != 2 {
+		t.Fatalf("contexts = %+v, want 2", contexts)
+	}
+	seenNames := map[string]bool{}
+	for _, binding := range contexts {
+		seenNames[binding.Name] = true
+		if binding.SchemaID != hostContextSubjectID || binding.Pointer != "" {
+			t.Fatalf("context binding = %+v, want the same Schema export", binding)
+		}
+	}
+	if !seenNames["subject"] || !seenNames["peer"] {
+		t.Fatalf("context names = %+v", seenNames)
+	}
+
+	request := buildRequestFromFiles(assurancePackage(contract, map[string]string{
+		"skills/demo/assurance/procedure.yaml": contextProcedure,
+	}))
+	request.ResolvedDependencies = []api2.ResolvedDependency{{
+		DependencyID: snapshot.Alias, Kind: api2.DependencyKindInterfacePackage,
+		StablePackageID: snapshot.StablePackageID, Version: snapshot.Version,
+		Publisher: snapshot.Publisher, LanguageTarget: api2.LanguageTarget,
+		InterfacePackagePath: snapshot.InterfacePackagePath, Files: snapshotFiles(snapshot),
+	}}
+	artifact, result := BuildFiles(request)
+	if !result.Success {
+		t.Fatalf("build failed: %+v", result.Diagnostics)
+	}
+	manifest, err := api2.DecodeArtifactManifestJSON(artifact["manifest.json"])
+	if err != nil {
+		t.Fatalf("manifest decode: %v", err)
+	}
+	if diagnostics := api2.ValidateArtifactManifest(manifest); len(diagnostics) != 0 {
+		t.Fatalf("manifest rejected legitimate Schema reuse: %+v", diagnostics)
+	}
+	if len(manifest.Skills[0].ContextBindings) != 2 {
+		t.Fatalf("artifact context bindings = %+v", manifest.Skills[0].ContextBindings)
+	}
+	if diagnostics := VerifyArtifact(request, artifact); len(diagnostics) != 0 {
+		t.Fatalf("artifact verify failed: %+v", diagnostics)
 	}
 }
