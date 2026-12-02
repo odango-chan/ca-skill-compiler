@@ -1,7 +1,7 @@
 # AC-013-03 字段冻结评审输入包（2026-12-01）
 
 > 文档类型：**冻结评审输入材料**，不是设计批准、不是冻结决定、不改变任何 AC 状态。
-> 状态：`INPUT_FOR_INDEPENDENT_FREEZE_REVIEW`。冻结结论只能由总控/独立复评给出；本文件不构成自批准。
+> 状态：`GATE_A_REMEDIATED_PENDING_TARGETED_REREVIEW`（2026-12-02）。Gate A 独立复核结论为 NEEDS_REVISION；本文件已按八项裁决更新，对应 JSON Schema / Compiler / Runtime / 测试整改已落地。冻结结论仍只能由总控/独立复评给出；本文件不构成自批准，B 组 `scripts[]`/`evidenceGuarantees[]` 仍为 additive、不纳入本轮冻结。
 > 依据：`contracts/2`（`FREEZE_CANDIDATE`）、Compiler 3.0.0 实现（main `38b9fae`）、Runtime candidate consumer（`ca-runtime` main `93106dd`）、跨仓真实 CI 证据。
 > 局部非目标：发布 Compiler 3.0.0 / 冻结 SR-013 / 把候选字段用于生产契约。
 
@@ -35,12 +35,12 @@ Schema（`contracts/2/artifact-manifest.schema.json#/$defs/contextBinding`）：
 - Runtime：`internal/deployment/compilerartifact/recover.go::RecoverContextBindings` 复核完整 identity tuple（alias + stablePackageId + version + publisher）→ export id/dialect/schemaPath/pointer → 从 pinned snapshot bytes 解码根；handoff fixture 端到端 3 个 g4 Context 恢复（`TestConsumeCompilerProducedArtifactHandoff`）。
 - 跨仓：`tests/provider/TestCrossProducerAPIConsumptionLoop`、`TestRealPublisherInterfacePackage`、`TestRealSR031SchemaOnlyPackage`。
 
-需独立复评确认的问题：
+Gate A 复核结论（2026-12-02，已落地为本文冻结语义）：
 
-1. `pointer` 的可选性是否冻结（G.4 常见无 pointer；OAS3 必带）？
-2. 同一 Skill 内"同一 schemaId 只能有一个 Context name"是否升为正式契约（当前 Compiler 校验拒绝）？
-3. binding 是否需要携带 `version`/`publisher`（当前从 `dependencyClosure`/snapshot 取，binding 不带）？
-4. Runtime 是否必须按 Skill 作用域恢复（当前已按 skillName→contextName 两级映射）？
+1. `pointer` 可选；出现时必须精确等于该 Schema export 的 pointer，空 pointer 表示导出的整个文件根（G.4 常见无 pointer，OAS3 Context 同样跟随 export pointer，不强制必带）。OAS3 `requestSchema.rootLocation.pointer` 仍为必填且必须 `#/components/schemas/...`。
+2. 不要求"同一 Schema export 只能绑定一个 Context name"：Context name 是值/上下文入口身份，不是 Schema 类型身份；`requester` 与 `recipient` 可以复用同一 Schema。仅要求同一 Skill 内 Context name 唯一。
+3. binding 不增加 `version`/`publisher`：身份仍由 `dependencyId + stablePackageId + schemaId` 指向 closure 中的 Schema export，版本与 publisher 只来自 `dependencyClosure` 与 pinned snapshot。
+4. 是：Runtime 按 Skill 作用域恢复（`skillName → contextName`），先拒绝重复 Skill name；Context name 只在单个 Skill 内唯一，不提升为全 Artifact 唯一。
 
 ### 2.2 `skills[].requestSchema` + `when.resolvedRequestSchemaLocation`
 
@@ -50,8 +50,8 @@ Schema（`contracts/2/artifact-manifest.schema.json#/$defs/requestSchema` 及 `g
 |---|---|---|
 | `sourceRef` | string | `^schemas/.+\.schema\.yaml$`，作者侧根声明 |
 | `rootDialect` | enum | `g4` \| `openapi-3.0` |
-| `rootLocation` | G4: `{artifactPath}`；OAS3: `{dependencyId, sourceFile, pointer, schemaId?}` | 二选一，字段集合互斥 |
-| `resources[]` | G4: `{artifactPath}`；OAS3: `{dependencyId, sourceFile, pointer}` | 必须非空；OAS3 资源必须能解析到 pinned snapshot |
+| `rootLocation` | G4: `{artifactPath}`；OAS3: `{dependencyId, sourceFile, pointer}`（无 `schemaId`） | 二选一，字段集合互斥；OAS3 pointer 必填且必须 `#/components/schemas/...` |
+| `resources[]` | G4: `{artifactPath}`；OAS3: `{dependencyId, sourceFile, pointer}` | 按 `rootDialect` 绑定：G.4 资源可空；OAS3 资源为完整 pinned 闭包（含 root）且非空；OAS3 资源必须能解析到 pinned snapshot |
 
 已实现证据：
 
@@ -59,12 +59,12 @@ Schema（`contracts/2/artifact-manifest.schema.json#/$defs/requestSchema` 及 `g
 - Runtime：`RecoverRequestSchemas`（`recover_requestschema.go`）复核根/资源 identity、export、pointer 并从 pinned bytes 解码；handoff fixture 端到端（external openapi-3.0 根 + 1 resource）。
 - 跨仓：Compiler CI 用 pinned ca-skills synthetic bridge 真实执行；SR-031 真实 3GPP bundle 本机 E2E PASS。
 
-需独立复评确认的问题：
+Gate A 复核结论（2026-12-02，已落地为本文冻结语义）：
 
-1. OAS3 根 `schemaId` 是否可选（当前 Compiler 兼容带/不带；Runtime 允许为空）；
-2. `resources[]` 是否要求排序/去重（当前 Compiler 输出顺序稳定，Schema 未强制排序）；
-3. G.4 根与资源是否允许同时声明外部 OAS3 资源（当前 Schema 分 dialect 形状，语义上互斥）；
-4. `when.resolvedRequestSchemaLocation` 与 `requestSchema.rootLocation` 的相等性是否必须由 Runtime 校验。
+1. OAS3 根不带 `schemaId`：wire 恒为 `dependencyId + sourceFile + pointer`；若未来要纳入 schema identity，必须同步修改 Schema、Compiler、Runtime 与 Golden，不能描述成"当前可选"。
+2. `resources[]` 按集合语义：禁止重复（`dependencyId + sourceFile + pointer`）、顺序无业务语义，但 Compiler 必须确定性输出（当前按 export id 排序）；OAS3 为完整 pinned 闭包且包含 root 本身；"必须非空"只适用于 OAS3，G.4 root 已在 `artifactPath`，G.4 resources 可合法为空。
+3. 必须同 dialect：G.4 root 只能配 G.4 resources，OAS3 root 只能配 OAS3 resources；JSON Schema、Compiler manifest 校验与 Runtime 校验同时拒绝混用。
+4. 是：`when.requestSchemaRef` 非空时，Runtime 与 Compiler manifest 校验都强制 `when.resolvedRequestSchemaLocation` 与 `requestSchema.rootLocation` 完全相等（按 dialect 对应字段）；没有 input 引用时不得携带 resolved location。
 
 ## 3. 建议继续保留 additive（B 组，暂不冻结）
 
@@ -90,7 +90,7 @@ Schema（`contracts/2/artifact-manifest.schema.json#/$defs/requestSchema` 及 `g
 
 A 组冻结需要同时满足：
 
-1. 独立复评对 §2 的 4+4 个问题给出结论，并对字段命名/形状无 blocking 异议；
+1. Gate A 八项结论已落地（本文件 §2 与 Schema/Compiler/Runtime/测试已同步），且定向复核对最终 Head 给出 APPROVE_FOR_READY（当前为待定向复核，不得跳过）；
 2. `contracts/2` 的 `contract-package.json` 状态由 `FREEZE_CANDIDATE` 更新为冻结状态，且 schema `$id`/版本策略明确（是否需要新的契约版本号）；
 3. Runtime consumer 与 Compiler 生成端在同一契约版本上重跑测试（含 handoff drift guard）；
 4. 冻结记录写入 Next SR-013 §2/§5.5 与本证据矩阵；

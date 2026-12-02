@@ -103,11 +103,13 @@ contexts:
 ```
 
 The alias must be declared by the same Contract and the snapshot must export that
-exact Schema id. The same Context Schema may not be declared twice, and a
-`Procedure.inputs` value must be an exact `context.<name>[.<path>]` whose path
-exists in the exported Schema (local `$ref` closure included). A Context
-dependency never creates a Capability grant or Callable binding, and a Schema-only
-dependency is never required to export a Capability.
+exact Schema id. Context names must be unique inside one Skill; the same Schema
+export may legitimately back more than one Context name (for example two roles
+sharing one Schema type). A `Procedure.inputs` value must be an exact
+`context.<name>[.<path>]` whose path exists in the exported Schema (local `$ref`
+closure included). A Context dependency never creates a Capability grant or
+Callable binding, and a Schema-only dependency is never required to export a
+Capability.
 
 ### Script Registry
 
@@ -206,7 +208,14 @@ instead of being projected. The original bytes are never copied, rewritten or
 normalized. The OAS3 root and every reachable Schema export are recorded in
 `requestSchema.rootLocation` / `requestSchema.resources[]` as
 `dependencyId + sourceFile + pointer` with `dialect: openapi-3.0`, and enter
-`dependencyClosure[].schemaExports[]`.
+`dependencyClosure[].schemaExports[]`. The OAS3 root location carries no
+`schemaId`; the resources array is the complete pinned closure including the
+root location itself, must be non-empty for an OAS3 root, must contain only
+`openapi-3.0` resources (never a mixed dialect), and is unique by
+`dependencyId + sourceFile + pointer`. Resource order has no business meaning;
+the Compiler emits it deterministically (Schema export id order). A G.4 root
+keeps its root in `rootLocation.artifactPath`; G.4 `resources[]` are local
+compiled files and may legitimately be empty.
 
 `when` typing for an external OAS3 root is supported for both forms. The event-only
 form uses the event environment. A `when` that reads `input` is typed by analysing
@@ -258,11 +267,18 @@ file and JSON Pointer; the original YAML is never copied, projected or listed as
 Compiler output file. `request-schema/g4/**` files exist only for a G.4 root.
 `when.requestSchemaRef` / `when.resolvedRequestSchemaLocation` are emitted only for an
 input-typed `when`; an event-only `when` never claims an input Schema location, even
-when the Skill declares a `requestSchema`.
+when the Skill declares a `requestSchema`. When an input-typed `when` does carry
+`resolvedRequestSchemaLocation`, Runtime requires it to be exactly equal to
+`requestSchema.rootLocation` (dialect-appropriate fields); a missing location, a
+differing location, or a location without a `requestSchemaRef` fails admission.
 
 A Skill that declares `Contract.contexts` records the checked mapping in
 `skills[].contextBindings[]` (`name`, `dependencyId`, `stablePackageId`, `schemaId`,
-`dialect`, `schemaPath`, optional `pointer`). Runtime resolves
+`dialect`, `schemaPath`, optional `pointer`). A Context name is unique inside one
+Skill and is the only uniqueness constraint; the same Schema export may appear in
+more than one binding. The Compiler projects the exact export `pointer` into the
+binding (absent/empty means the whole exported file root) and Runtime requires the
+binding pointer to equal the pinned export pointer exactly. Runtime resolves
 `context.<name>` through that binding to the exact Schema export listed in
 `dependencyClosure[].schemaExports[]`; it never guesses the mapping from a name.
 
@@ -281,6 +297,15 @@ field list. They change the artifact shape only in an additive way, still with n
 digest or signature.
 
 ## Open decisions for independent review
+
+Gate A independent review (2026-12-02) resolved the A-group semantics applied
+here: optional Context pointer follows the Schema export pointer; Context Schema
+reuse across Context names is allowed; `contextBindings[]` stay
+`dependencyId + stablePackageId + schemaId` without version/publisher; OAS3 root
+has no `schemaId`; OAS3 resources are the complete closure including the root;
+dialect-mixed resources are rejected; `resolvedRequestSchemaLocation` equals
+`rootLocation` exactly. The B group (`scripts[]`, `evidenceGuarantees[]`) stays
+additive and out of the current freeze.
 
 These are explicitly recorded rather than silently assumed:
 
