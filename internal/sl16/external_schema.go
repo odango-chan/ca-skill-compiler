@@ -135,9 +135,9 @@ func linkExternalRequestSchema(skill *CheckedSkill, resolved []resolvedSnapshot)
 		return nil, nil, []Diagnostic{diag("SCHEMA_INVALID", external.Ref.Path, external.Ref.Node,
 			"requestSchema external reference must target an openapi-3.0 Schema export, got "+export.Dialect)}
 	}
-	if export.Path == "" || !strings.HasPrefix(export.Pointer, "#/components/schemas/") {
+	if export.Path == "" || !api2.ValidOAS3SchemaPointer(export.Pointer) {
 		return nil, nil, []Diagnostic{diag("SCHEMA_INVALID", external.Ref.Path, external.Ref.Node,
-			"requestSchema external Schema export must select an exact #/components/schemas pointer")}
+			"requestSchema external Schema export must select an exact #/components/schemas/... pointer")}
 	}
 	allowed := allowedSnapshotFiles(*selected.manifest, selected.snapshot.InterfacePackagePath)
 	index := newSnapshotSchemaIndex(selected.snapshot, selected.manifest.Exports, allowed)

@@ -673,6 +673,160 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
+	artifactManifestOAS3DeepPointer := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData/properties/supi"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/SmContextCreateData/properties/supi"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestOAS3PathPointer := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/paths/~1sm-contexts"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/paths/~1sm-contexts"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestOAS3EmptyComponentPointer := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestContextPointerEmpty := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "g4",
+				"rootLocation": {"artifactPath": "skills/demo/compiled/request-schema/g4/root.json"},
+				"resources": []
+			},
+			"contextBindings": [{"name": "subject", "dependencyId": "host-context", "stablePackageId": "urn:connectionagent:ca:host-context", "schemaId": "urn:connectionagent:ca:context:subject:v1", "dialect": "g4", "schemaPath": "subject.schema.json", "pointer": ""}]
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
+	artifactManifestContextPointerRelative := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "g4",
+				"rootLocation": {"artifactPath": "skills/demo/compiled/request-schema/g4/root.json"},
+				"resources": []
+			},
+			"contextBindings": [{"name": "subject", "dependencyId": "host-context", "stablePackageId": "urn:connectionagent:ca:host-context", "schemaId": "urn:connectionagent:ca:context:subject:v1", "dialect": "g4", "schemaPath": "subject.schema.json", "pointer": "components/schemas/Subject"}]
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
 	cases := []struct {
 		name       string
 		schema     string
@@ -706,6 +860,11 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"artifact manifest G.4 root rejects OAS3 resource", "artifact-manifest", artifactManifestG4ResourcesOAS3, false},
 		{"artifact manifest external OAS3 resource with artifact path", "artifact-manifest", artifactManifestOAS3WithArtifactPath, false},
 		{"artifact manifest when source location", "artifact-manifest", artifactManifestWrongWhenSource, false},
+		{"artifact manifest OAS3 deep schema pointer", "artifact-manifest", artifactManifestOAS3DeepPointer, true},
+		{"artifact manifest OAS3 path pointer rejected", "artifact-manifest", artifactManifestOAS3PathPointer, false},
+		{"artifact manifest OAS3 empty component pointer rejected", "artifact-manifest", artifactManifestOAS3EmptyComponentPointer, false},
+		{"artifact manifest context pointer explicit empty accepted", "artifact-manifest", artifactManifestContextPointerEmpty, true},
+		{"artifact manifest context pointer relative rejected", "artifact-manifest", artifactManifestContextPointerRelative, false},
 	}
 
 	for _, tc := range cases {

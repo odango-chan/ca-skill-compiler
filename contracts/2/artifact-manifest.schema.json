@@ -301,7 +301,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#/.*)$"
+          "pattern": "^#/components/schemas/[^/]+(?:/[^/]+)*$",
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens. schemaId is forbidden on an OAS3 location."
         }
       },
       "description": "External OAS3 root location: dependencyId + package-relative sourceFile + RFC 6901 pointer. It carries no schemaId; if schema identity is ever added to the wire it must be added to the Schema, Compiler and Runtime together."
@@ -360,7 +361,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#/.*)$"
+          "pattern": "^#/components/schemas/[^/]+(?:/[^/]+)*$",
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens. schemaId is forbidden on an OAS3 location."
         }
       }
     },
@@ -641,8 +643,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#|#/.*)$",
-          "description": "Optional. When present it must equal the dependency Schema export pointer exactly; an absent/empty pointer means the whole exported file root."
+          "pattern": "^(?:#|#/.*)?$",
+          "description": "Optional. Omitted or explicit empty string both mean the whole exported file root; when non-empty it must equal the dependency Schema export pointer exactly."
         }
       },
       "description": "One Context name to exact dependency Schema export binding. Context names must be unique inside one Skill; the same Schema export may be reused by more than one Context name (for example two roles sharing one Schema type)."

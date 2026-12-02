@@ -196,7 +196,10 @@ $ref: tgpp-common::urn:example:3gpp:SmContextCreateData
 The spelling is `<contract-dependency-alias>::<exact Schema export id>`. The
 alias must be declared by the same `Contract.dependencies`, the snapshot must
 export exactly that Schema id with `dialect: openapi-3.0`, and the export must
-select an exact `#/components/schemas/...` JSON Pointer. Malformed aliases,
+select an exact `#/components/schemas/<component>[/...]` JSON Pointer (non-empty
+component name; path/response/parameter pointers are rejected). An OAS3 location
+or resource must never carry a `schemaId` key, not even an empty one: the key's
+presence is rejected at decode and by the manifest validator. Malformed aliases,
 undeclared aliases, unknown export ids, non-OAS3 targets, dangling pointers,
 duplicate pinned aliases, references that escape or are absent from
 `manifest.files[]`, and reference cycles all fail closed with no artifact.
@@ -209,7 +212,8 @@ normalized. The OAS3 root and every reachable Schema export are recorded in
 `requestSchema.rootLocation` / `requestSchema.resources[]` as
 `dependencyId + sourceFile + pointer` with `dialect: openapi-3.0`, and enter
 `dependencyClosure[].schemaExports[]`. The OAS3 root location carries no
-`schemaId`; the resources array is the complete pinned closure including the
+`schemaId` key at all (its presence, even empty, is rejected); the resources
+array is the complete pinned closure including the
 root location itself, must be non-empty for an OAS3 root, must contain only
 `openapi-3.0` resources (never a mixed dialect), and is unique by
 `dependencyId + sourceFile + pointer`. Resource order has no business meaning;
@@ -274,7 +278,9 @@ differing location, or a location without a `requestSchemaRef` fails admission.
 
 A Skill that declares `Contract.contexts` records the checked mapping in
 `skills[].contextBindings[]` (`name`, `dependencyId`, `stablePackageId`, `schemaId`,
-`dialect`, `schemaPath`, optional `pointer`). A Context name is unique inside one
+`dialect`, `schemaPath`, optional `pointer`). The `pointer` may be omitted or an
+explicit empty string; both mean the whole exported file root, and the JSON
+Schema accepts the explicit empty string. A Context name is unique inside one
 Skill and is the only uniqueness constraint; the same Schema export may appear in
 more than one binding. The Compiler projects the exact export `pointer` into the
 binding (absent/empty means the whole exported file root) and Runtime requires the

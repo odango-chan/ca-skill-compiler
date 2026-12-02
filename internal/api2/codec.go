@@ -179,6 +179,9 @@ func DecodeArtifactManifestJSON(data []byte) (ArtifactManifest, error) {
 	if err := decodeStrict(data, &manifest); err != nil {
 		return ArtifactManifest{}, err
 	}
+	if err := rejectOAS3SchemaIDPresence(data); err != nil {
+		return ArtifactManifest{}, err
+	}
 	var object map[string]json.RawMessage
 	_ = json.Unmarshal(data, &object)
 	if err := requirePresent(object, "apiVersion", "languageTarget", "validationScope", "generator", "dependencyClosure", "skills", "outputFiles"); err != nil {
@@ -901,9 +904,12 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				}
 			case "openapi-3.0":
 				if requestSchema.RootLocation.IsG4() || !requestSchema.RootLocation.IsOAS3() ||
-					!strings.HasPrefix(requestSchema.RootLocation.Pointer, "#/") ||
+					!ValidOAS3SchemaPointer(requestSchema.RootLocation.Pointer) ||
 					ValidatePath(requestSchema.RootLocation.SourceFile) != nil {
-					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + package-relative sourceFile + JSON Pointer"))
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + package-relative sourceFile + #/components/schemas/... JSON Pointer"))
+				}
+				if requestSchema.RootLocation.SchemaID != "" {
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must not carry schemaId"))
 				}
 				dependency, ok := closureByID[requestSchema.RootLocation.DependencyID]
 				if !ok {
@@ -918,8 +924,11 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 resource must be an external pinned reference"))
 						continue
 					}
-					if !strings.HasPrefix(resource.Pointer, "#/") || ValidatePath(resource.SourceFile) != nil {
-						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a JSON Pointer"))
+					if !ValidOAS3SchemaPointer(resource.Pointer) || ValidatePath(resource.SourceFile) != nil {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a #/components/schemas/... JSON Pointer"))
+					}
+					if resource.SchemaID != "" {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource must not carry schemaId"))
 					}
 					if resource.DependencyID == requestSchema.RootLocation.DependencyID &&
 						resource.SourceFile == requestSchema.RootLocation.SourceFile &&
@@ -978,6 +987,16 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 			} else if when.ResolvedRequestSchemaLocation != nil {
 				diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must be absent without a requestSchemaRef"))
 			}
+			if location := when.ResolvedRequestSchemaLocation; location != nil {
+				if requestSchema := skill.RequestSchema; requestSchema != nil && requestSchema.RootDialect == "openapi-3.0" {
+					if location.SchemaID != "" {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must not carry schemaId for an OAS3 root"))
+					}
+					if !ValidOAS3SchemaPointer(location.Pointer) {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must select #/components/schemas/... for an OAS3 root"))
+					}
+				}
+			}
 		}
 	}
 	for path := range outputs {
@@ -998,4 +1017,76 @@ func SameLocation(a, b Location) bool {
 		a.DependencyID == b.DependencyID &&
 		a.SourceFile == b.SourceFile &&
 		a.Pointer == b.Pointer
+}
+
+// rejectOAS3SchemaIDPresence fails closed when an OAS3 location/resource JSON
+// object carries the `schemaId` key, even when its value is the empty string.
+// `decodeStrict` cannot detect this: `SchemaID` is a known DTO field, so a
+// presence-aware raw scan is required on top of the JSON Schema (Gate A P1-01).
+// G.4 locations keep their optional schemaId unchanged.
+func rejectOAS3SchemaIDPresence(data []byte) error {
+	var document struct {
+		Skills []json.RawMessage `json:"skills"`
+	}
+	if err := json.Unmarshal(data, &document); err != nil {
+		// The strict struct decode already succeeded; a shape surprise here must
+		// not turn into a silently admissible document.
+		return fmt.Errorf("decode artifact manifest skills: %w", err)
+	}
+	for skillIndex, rawSkill := range document.Skills {
+		var skill map[string]json.RawMessage
+		if err := json.Unmarshal(rawSkill, &skill); err != nil {
+			return fmt.Errorf("decode artifact manifest skills[%d]: %w", skillIndex, err)
+		}
+		rawRequestSchema, hasRequestSchema := skill["requestSchema"]
+		if !hasRequestSchema {
+			continue
+		}
+		var requestSchema map[string]json.RawMessage
+		if err := json.Unmarshal(rawRequestSchema, &requestSchema); err != nil {
+			return fmt.Errorf("decode artifact manifest skills[%d].requestSchema: %w", skillIndex, err)
+		}
+		var dialect string
+		if rawDialect, ok := requestSchema["rootDialect"]; ok {
+			if err := json.Unmarshal(rawDialect, &dialect); err != nil {
+				return fmt.Errorf("decode artifact manifest skills[%d].requestSchema.rootDialect: %w", skillIndex, err)
+			}
+		}
+		if dialect != "openapi-3.0" {
+			continue
+		}
+		if rawRoot, ok := requestSchema["rootLocation"]; ok && rawObjectHasSchemaID(rawRoot) {
+			return fmt.Errorf("skills[%d].requestSchema.rootLocation: schemaId is forbidden for an OAS3 location", skillIndex)
+		}
+		if rawResources, ok := requestSchema["resources"]; ok {
+			var resources []json.RawMessage
+			if err := json.Unmarshal(rawResources, &resources); err != nil {
+				return fmt.Errorf("decode artifact manifest skills[%d].requestSchema.resources: %w", skillIndex, err)
+			}
+			for resourceIndex, rawResource := range resources {
+				if rawObjectHasSchemaID(rawResource) {
+					return fmt.Errorf("skills[%d].requestSchema.resources[%d]: schemaId is forbidden for an OAS3 resource", skillIndex, resourceIndex)
+				}
+			}
+		}
+		if rawWhen, ok := skill["when"]; ok {
+			var when map[string]json.RawMessage
+			if err := json.Unmarshal(rawWhen, &when); err != nil {
+				return fmt.Errorf("decode artifact manifest skills[%d].when: %w", skillIndex, err)
+			}
+			if rawResolved, ok := when["resolvedRequestSchemaLocation"]; ok && rawObjectHasSchemaID(rawResolved) {
+				return fmt.Errorf("skills[%d].when.resolvedRequestSchemaLocation: schemaId is forbidden for an OAS3 location", skillIndex)
+			}
+		}
+	}
+	return nil
+}
+
+func rawObjectHasSchemaID(raw json.RawMessage) bool {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return false
+	}
+	_, present := object["schemaId"]
+	return present
 }
