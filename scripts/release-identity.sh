@@ -104,14 +104,18 @@ if [[ "${mode}" == "tag" ]]; then
     fail "tag '${tag}' is not the current release target '${target}'; refusing to build or release it"
   fi
   tag_ref="refs/tags/${tag}"
-  tag_object_sha="$(git rev-parse --verify --quiet "${tag_ref}")" \
-    || fail "tag ref ${tag_ref} is not present in the checkout"
+  # actions/checkout can replace the local tag ref with the event commit.
+  # Fetch the remote ref without writing to the local tag namespace.
+  git fetch --no-tags origin "${tag_ref}" \
+    || fail "cannot fetch release tag ref ${tag_ref} from origin"
+  tag_object_sha="$(git rev-parse --verify --quiet FETCH_HEAD)" \
+    || fail "cannot resolve fetched tag object for ${tag_ref}"
   tag_object_type="$(git cat-file -t "${tag_object_sha}" 2>/dev/null)" \
     || fail "cannot read tag object ${tag_object_sha} for ${tag_ref}"
   if [[ "${tag_object_type}" != "tag" ]]; then
     fail "tag '${tag}' must be an annotated tag object, got object type '${tag_object_type}'"
   fi
-  tag_commit="$(git rev-parse --verify --quiet "${tag_ref}^{commit}")" \
+  tag_commit="$(git rev-parse --verify --quiet "${tag_object_sha}^{commit}")" \
     || fail "tag '${tag}' does not peel to a commit"
   if [[ "${tag_commit}" != "${head_sha}" ]]; then
     fail "tag '${tag}' points to commit ${tag_commit} but the checkout is ${head_sha}"

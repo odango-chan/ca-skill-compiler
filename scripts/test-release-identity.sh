@@ -38,6 +38,7 @@ make_repo() {
   git -C "${dir}" config user.name "release identity test"
   git -C "${dir}" config commit.gpgsign false
   git -C "${dir}" config tag.gpgsign false
+  git -C "${dir}" remote add origin .
   mkdir -p "${dir}/contracts/2"
   printf '{"status":"%s"}\n' "${status}" > "${dir}/contracts/2/contract-package.json"
   printf 'seed\n' > "${dir}/seed.txt"
@@ -144,6 +145,12 @@ frozen_repo="$(mktemp -d "${work}/frozen.XXXXXX")"
 make_repo "${frozen_repo}" "FROZEN"
 git -C "${frozen_repo}" tag -a v3.0.0 -m "annotated v3.0.0 release tag"
 
+checkout_repo="${work}/checkout"
+git clone -q "${frozen_repo}" "${checkout_repo}"
+# Reproduce actions/checkout's fallback fetch into the local tag namespace.
+git -C "${checkout_repo}" fetch -q --no-tags origin '+HEAD:refs/tags/v3.0.0'
+[[ "$(git -C "${checkout_repo}" cat-file -t refs/tags/v3.0.0)" == commit ]]
+
 lightweight_repo="$(mktemp -d "${work}/lightweight.XXXXXX")"
 make_repo "${lightweight_repo}" "FROZEN"
 git -C "${lightweight_repo}" tag v3.0.0
@@ -175,6 +182,14 @@ expect_publish "tag-push-annotated-publishes" "${frozen_repo}" "v3.0.0" \
   RELEASE_TARGET_TAG=v3.0.0 \
   CONTRACT_STATUS=FROZEN
 
+expect_publish "tag-push-checkout-rewrote-local-tag" "${checkout_repo}" "v3.0.0" \
+  GITHUB_EVENT_NAME=push \
+  GITHUB_REF=refs/tags/v3.0.0 \
+  GITHUB_REF_NAME=v3.0.0 \
+  RELEASE_TARGET_TAG=v3.0.0 \
+  CONTRACT_STATUS=FROZEN
+[[ "$(git -C "${checkout_repo}" cat-file -t refs/tags/v3.0.0)" == commit ]]
+
 # 2. The manual path: dispatch ON the v3.0.0 tag ref with explicit confirmation.
 expect_publish "dispatch-tag-ref-confirmed-publishes" "${frozen_repo}" "v3.0.0" \
   GITHUB_EVENT_NAME=workflow_dispatch \
@@ -184,6 +199,13 @@ expect_publish "dispatch-tag-ref-confirmed-publishes" "${frozen_repo}" "v3.0.0" 
   CONTRACT_STATUS=FROZEN \
   DRY_RUN=false \
   CONFIRM_RELEASE=true
+
+expect_refused "tag-push-missing-remote-tag-refused" "${wrong_target_repo}" "cannot fetch release tag ref" \
+  GITHUB_EVENT_NAME=push \
+  GITHUB_REF=refs/tags/v3.0.0 \
+  GITHUB_REF_NAME=v3.0.0 \
+  RELEASE_TARGET_TAG=v3.0.0 \
+  CONTRACT_STATUS=FROZEN
 
 # 3. Dry-run on a tag ref never publishes and never uses the formal version.
 expect_dry_run "dispatch-tag-ref-dry-run-does-not-publish" "${frozen_repo}" \
