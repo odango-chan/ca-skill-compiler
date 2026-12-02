@@ -68,7 +68,7 @@ func TestContractPackageDescribesTheFrozenFamily(t *testing.T) {
 	if pkg.LanguageTarget != LanguageTarget {
 		t.Fatalf("languageTarget = %q, want %q", pkg.LanguageTarget, LanguageTarget)
 	}
-	// Flipping this status is a reviewed release decision, not an edit.
+	// Flipping this status is a reviewed contract-freeze decision, not an edit.
 	if pkg.Status != "FROZEN" {
 		t.Fatalf("status = %q; the /2 family must be FROZEN on the Gate B freeze branch", pkg.Status)
 	}
