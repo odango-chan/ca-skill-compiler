@@ -302,7 +302,7 @@
         "pointer": {
           "type": "string",
           "pattern": "^#/components/schemas/(?:[^/~]|~(?:0|1))+(?:/(?:[^/~]|~(?:0|1))+)*$",
-          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens; malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens, every token non-empty. This is a deliberately restricted RFC 6901 subset (RFC 6901 empty property-name tokens are rejected); the same grammar is enforced by the Compiler and Runtime validators. Malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
         }
       },
       "description": "External OAS3 root location: dependencyId + package-relative sourceFile + RFC 6901 pointer. It carries no schemaId; if schema identity is ever added to the wire it must be added to the Schema, Compiler and Runtime together."
@@ -362,7 +362,7 @@
         "pointer": {
           "type": "string",
           "pattern": "^#/components/schemas/(?:[^/~]|~(?:0|1))+(?:/(?:[^/~]|~(?:0|1))+)*$",
-          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens; malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens, every token non-empty. This is a deliberately restricted RFC 6901 subset (RFC 6901 empty property-name tokens are rejected); the same grammar is enforced by the Compiler and Runtime validators. Malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
         }
       }
     },

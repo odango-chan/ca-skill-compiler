@@ -4,9 +4,12 @@ package api2
 //
 // An OAS3 requestSchema root/resource location is exactly
 // dependencyId + sourceFile + pointer. The pointer must select a Schema Object
-// under `#/components/schemas/` with a non-empty component name; deeper RFC 6901
+// under `#/components/schemas/` with a non-empty component name. Deeper RFC 6901
 // tokens after the component name are allowed
-// (`#/components/schemas/Foo/properties/bar`).
+// (`#/components/schemas/Foo/properties/bar`), but every token must be non-empty:
+// `/2` deliberately uses a restricted RFC 6901 subset and rejects RFC 6901 empty
+// property-name tokens (for example a trailing `/` or `//`). The same grammar is
+// implemented by the Runtime consumer.
 //
 // Every pointer token must follow RFC 6901 escapes: `~0` is a literal `~`, `~1`
 // is a literal `/`, and `~` followed by anything else is invalid. `Foo~01`
@@ -14,6 +17,11 @@ package api2
 //
 // The same rule is enforced by the JSON Schema, the Compiler manifest validator,
 // the Compiler link pass and the Runtime validator/recovery.
+//
+// The patterns require `+` per token, so `#/components/schemas/` (empty
+// component), `#/components/schemas/Foo/` (trailing empty token),
+// `#/components/schemas/Foo//properties/bar` (interior empty token) and
+// `#/components/schemas/Foo/properties/` (trailing empty token) all fail.
 
 import "regexp"
 

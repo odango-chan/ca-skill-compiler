@@ -775,6 +775,40 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
 	}`
 
+	artifactManifestOAS3EmptyDeepTokenPointer := `{
+		"apiVersion": "` + artifactAPI + `",
+		"languageTarget": "` + languageTargetV16 + `",
+		"validationScope": {
+			"status": "STATIC_LANGUAGE_VALIDATION",
+			"validatedPasses": ["ca-sl-1.6.0.author-structure"],
+			"notValidated": ["runtime-selection"]
+		},
+		"generator": {"name": "ca-skill-compiler", "version": "3.0.0"},
+		"dependencyClosure": [],
+		"skills": [{
+			"name": "demo",
+			"sourceFiles": ["skills/demo/assurance/contract.yaml"],
+			"compiledFiles": ["skills/demo/compiled/procedure.json"],
+			"capabilityBindings": [],
+			"requestSchema": {
+				"sourceRef": "schemas/req.schema.yaml",
+				"rootDialect": "openapi-3.0",
+				"rootLocation": {
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/Foo/"
+				},
+				"resources": [{
+					"dialect": "openapi-3.0",
+					"dependencyId": "tgpp-common",
+					"sourceFile": "TS29502.json",
+					"pointer": "#/components/schemas/Foo/"
+				}]
+			}
+		}],
+		"outputFiles": [{"path": "skills/demo/compiled/procedure.json", "role": "procedure"}]
+	}`
+
 	artifactManifestContextPointerEmpty := `{
 		"apiVersion": "` + artifactAPI + `",
 		"languageTarget": "` + languageTargetV16 + `",
@@ -931,6 +965,7 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"artifact manifest OAS3 deep schema pointer", "artifact-manifest", artifactManifestOAS3DeepPointer, true},
 		{"artifact manifest OAS3 path pointer rejected", "artifact-manifest", artifactManifestOAS3PathPointer, false},
 		{"artifact manifest OAS3 empty component pointer rejected", "artifact-manifest", artifactManifestOAS3EmptyComponentPointer, false},
+		{"artifact manifest OAS3 empty deep token pointer rejected", "artifact-manifest", artifactManifestOAS3EmptyDeepTokenPointer, false},
 		{"artifact manifest OAS3 escaped pointer accepted", "artifact-manifest", artifactManifestOAS3EscapedPointer, true},
 		{"artifact manifest OAS3 malformed escape pointer rejected", "artifact-manifest", artifactManifestOAS3MalformedEscapePointer, false},
 		{"artifact manifest context pointer explicit empty accepted", "artifact-manifest", artifactManifestContextPointerEmpty, true},
