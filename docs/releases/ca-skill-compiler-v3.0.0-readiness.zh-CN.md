@@ -1,8 +1,8 @@
 # CA Skill Compiler 3.0.0 / API `/2` 发布就绪资料（供 Tag/Release 授权使用）
 
-> 状态：**FREEZE_CANDIDATE / NOT_RELEASED / RELEASE_NOT_AUTHORIZED**。
+> 状态：**FREEZE_PR_OPEN / MAIN_FREEZE_CANDIDATE / NOT_RELEASED / RELEASE_NOT_AUTHORIZED**。
 > 本文是 Tag/Release 授权前的证据与检查清单，不是发布声明；不创建 tag、不发布 Release、不宣称正式发布完成。
-> 基线：Compiler main `bcd219c`（含 #63/#65/#66/#67/#68/#69/#72/#74/#75/#76/#78/#79 全部合并）；契约 `contracts/2` 状态 `FREEZE_CANDIDATE`。
+> 当前基线：Compiler main `a31f3718a4db44dfde75e22b821acd3afe3b267b`（#92 已合并）；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`（#187 已合并）；main 的 `contracts/2` 仍为 `FREEZE_CANDIDATE`。Gate B Freeze PR 仅在分支中提出状态转换，尚未合并。
 
 ## 1. 发布范围（3.0.0 / API `/2`）
 
@@ -33,11 +33,11 @@
 
 | # | 条件 | 状态 |
 |---|---|---|
-| 1 | **AC-013-03 A 组字段冻结**（`contextBindings[]`、`requestSchema`） | **未决**（输入包已入仓 `docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`，待独立复评结论） |
-| 2 | `contracts/2` 状态由 `FREEZE_CANDIDATE` → 冻结（含版本/$id 策略） | 未决（依赖条件 1） |
+| 1 | **AC-013-03 A 组字段冻结**（`contextBindings[]`、`requestSchema`） | Gate A `APPROVE_FOR_READY`；Gate B `READY_FOR_FREEZE`；Freeze PR OPEN / 未合并 |
+| 2 | `contracts/2` 状态由 `FREEZE_CANDIDATE` → 冻结（含版本/$id 策略） | PR 分支提出 `FROZEN`；main 仍为 `FREEZE_CANDIDATE`，待 Freeze PR 独立复核与另行授权合并 |
 | 3 | B 组字段（`scripts[]`/`evidenceGuarantees[]`）处置 | 建议保持 additive（见冻结输入包 §3） |
 | 4 | Tag/Release 单独授权 | **未授权**（本轮不创建 tag/Release） |
-| 5 | Next SR-013 同步冻结/发布结论 | 未同步（依赖条件 1/2） |
+| 5 | Next SR-013 同步冻结/发布结论 | 尚未同步；待 Freeze PR 正式合并后回填 SR-013 §2/§5.5 |
 | 6 | Release notes 与资产命名确定 | 未定（见 §4 建议） |
 | 7 | Owner 门禁 CI 凭据（`OWNER_RELEASE_TOKEN`） | 未配置；真实 Owner 门禁仅在持资产机器执行（本机 PASS 已记录） |
 
@@ -65,7 +65,7 @@
 
 ## 5. 明确不声称
 
-- 不声称 3.0.0 已发布或 API `/2` 已冻结；
+- 不声称 3.0.0 已发布；当前 main 的 API `/2` 仍为 `FREEZE_CANDIDATE`（Freeze PR 分支的 `FROZEN` 仅为待审提议，未合并不生效）；
 - 不声称 AC-013-03/04/06/07 或 G0-06 通过；
 - 不把 `FREEZE_CANDIDATE` 当作正式消费契约；
 - 不创建 Tag/Release（需单独授权）。
