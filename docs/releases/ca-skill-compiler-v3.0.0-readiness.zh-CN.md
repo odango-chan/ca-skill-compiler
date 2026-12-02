@@ -1,8 +1,8 @@
 # CA Skill Compiler 3.0.0 / API `/2` 发布就绪资料（供 Tag/Release 授权使用）
 
-> 状态：**FREEZE_PR_OPEN / MAIN_FREEZE_CANDIDATE / NOT_RELEASED / RELEASE_NOT_AUTHORIZED**。
+> 状态：**CONTRACT_FROZEN / NOT_RELEASED / RELEASE_NOT_AUTHORIZED**。
 > 本文是 Tag/Release 授权前的证据与检查清单，不是发布声明；不创建 tag、不发布 Release、不宣称正式发布完成。
-> 当前基线：Compiler main `a31f3718a4db44dfde75e22b821acd3afe3b267b`（#92 已合并）；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`（#187 已合并）；main 的 `contracts/2` 仍为 `FREEZE_CANDIDATE`。Gate B Freeze PR 仅在分支中提出状态转换，尚未合并。
+> 当前基线：Compiler main 已包含 Gate B Freeze PR #94（merge `deb3f31d4e5ccf3bb1568f4997371df40594a50a`）；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`；main `contracts/2.status=FROZEN`。该状态仅表示契约冻结，不表示 Compiler 3.0.0 已发布。
 
 ## 1. 发布范围（3.0.0 / API `/2`）
 
@@ -33,11 +33,11 @@
 
 | # | 条件 | 状态 |
 |---|---|---|
-| 1 | **AC-013-03 A 组字段冻结**（`contextBindings[]`、`requestSchema`） | Gate A `APPROVE_FOR_READY`；Gate B `READY_FOR_FREEZE`；Freeze PR OPEN / 未合并 |
-| 2 | `contracts/2` 状态由 `FREEZE_CANDIDATE` → 冻结（含版本/$id 策略） | PR 分支提出 `FROZEN`；main 仍为 `FREEZE_CANDIDATE`，待 Freeze PR 独立复核与另行授权合并 |
+| 1 | **AC-013-03 A 组字段冻结**（`contextBindings[]`、`requestSchema`） | Gate A `APPROVE_FOR_READY`；Gate B `FROZEN`（PR #94 merged `deb3f31d`） |
+| 2 | `contracts/2` 状态由 `FREEZE_CANDIDATE` → 冻结（含版本/$id 策略） | main 已为 `FROZEN`；五份 Schema、`$id`、`apiVersion` 不变；契约冻结不等于 Compiler Release |
 | 3 | B 组字段（`scripts[]`/`evidenceGuarantees[]`）处置 | 建议保持 additive（见冻结输入包 §3） |
 | 4 | Tag/Release 单独授权 | **未授权**（本轮不创建 tag/Release） |
-| 5 | Next SR-013 同步冻结/发布结论 | 尚未同步；待 Freeze PR 正式合并后回填 SR-013 §2/§5.5 |
+| 5 | Next SR-013 同步冻结/发布结论 | 已启动 Next SR-013 §2/§5.5 同步（Next 文档 PR 单独留痕） |
 | 6 | Release notes 与资产命名确定 | 未定（见 §4 建议） |
 | 7 | Owner 门禁 CI 凭据（`OWNER_RELEASE_TOKEN`） | 未配置；真实 Owner 门禁仅在持资产机器执行（本机 PASS 已记录） |
 
@@ -48,12 +48,12 @@
 - 触发：`v3.0.*` tag push 或 workflow_dispatch（`dry_run` 默认 true、`confirm_release` 默认 false）；
 - 资产：`skillc2` linux/amd64、linux/arm64、darwin/arm64、windows/amd64（双构建 `cmp` 确定性校验）+ `skillc2-<tag>.wasm` + `wasm_exec-<tag>.js` + `ca-skill-compiler-contracts-2-<tag>.zip` + 资产级 `SHA256SUMS`；
 - 守卫：`contracts/2/contract-package.json.status != FROZEN` 时**拒绝发布**；contracts JSON 出现 digest/trust 字段时失败；
-- 当前（FREEZE_CANDIDATE）即使手动 `confirm_release=true` 也会 fail-closed；dry-run 只构建/上传 workflow artifact，不创建 Release。
+- 契约状态已满足 FROZEN 发布前置；但当前仍 `NOT_RELEASED / RELEASE_NOT_AUTHORIZED`。dry-run 默认只构建/上传 workflow artifact，不创建 Release；正式发布仍需独立授权与 `confirm_release=true`。
 - 本机已模拟验证：四平台 native 双构建字节一致、WASM + wasm_exec 生成、contracts zip 生成、digest guard 0 命中、资产级 checksum 生成。
 
 ## 4. 建议 Release 步骤骨架（仅在授权后执行）
 
-1. 冻结确认：`contract-package.json.status` 更新（如新增 `FROZEN` 状态）并在 PR 中独立复评——发布流水线在 FROZEN 之前会拒绝发布；
+1. 契约冻结已完成：main `contract-package.json.status=FROZEN`（PR #94 merge `deb3f31d`）；后续发布前按 §2 重新核对真实资产和授权门禁；
 2. 版本与 tag：`v3.0.0`（annotated tag，指向最终 main SHA）；
 3. 资产：
    - `skillc2` linux/amd64、windows/amd64、darwin/arm64（`CGO_ENABLED=0`，`-trimpath -buildvcs=false`）；
@@ -65,7 +65,7 @@
 
 ## 5. 明确不声称
 
-- 不声称 3.0.0 已发布；当前 main 的 API `/2` 仍为 `FREEZE_CANDIDATE`（Freeze PR 分支的 `FROZEN` 仅为待审提议，未合并不生效）；
+- 不声称 3.0.0 已发布；当前 main 的 API `/2` 契约状态为 `FROZEN`（PR #94 merge `deb3f31d`）；
 - 不声称 AC-013-03/04/06/07 或 G0-06 通过；
-- 不把 `FREEZE_CANDIDATE` 当作正式消费契约；
+- 不把 `FROZEN` 契约误称为已发布或已完成下游产品资格；
 - 不创建 Tag/Release（需单独授权）。
