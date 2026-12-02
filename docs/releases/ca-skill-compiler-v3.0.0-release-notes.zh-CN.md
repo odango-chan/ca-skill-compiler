@@ -94,8 +94,8 @@ Native ↔ WASM 一致性由真实 Chromium harness 验证：比较 `BuildResult
 - `SHA256SUMS` 为**资产级**校验和文件，仅覆盖 dist 中除其自身外的全部 **7 个**发布资产（dry-run 独立复核证实逐项哈希匹配），用于下载后的完整性核对；它**不是** Artifact / Interface Package 的内容摘要机制——契约 JSON 与 `/2` Artifact 仍不得携带任何 digest/trust 字段（流水线守卫强制，违规即失败）。
 - Workflow artifact 名称：`ca-skill-compiler-3.0.0-release-assets`（`actions/upload-artifact@v4`，dry-run 与正式发布均上传）。
 - dry-run（`workflow_dispatch` 默认 `dry_run=true`、`confirm_release=false`）只构建/上传 artifact，不创建 Release；此时发布身份为 `v3.0.0-dry-run`，资产名相应为 `skillc2_v3.0.0-dry-run_*`、`skillc2-v3.0.0-dry-run.wasm`、`wasm_exec-v3.0.0-dry-run.js`、`ca-skill-compiler-contracts-2-v3.0.0-dry-run.zip`。**dry-run 产物不是发布。**
-- 发布守卫：`contract-package.json.status != FROZEN` 时拒绝发布；contracts JSON 出现 digest/trust 字段时失败；正式发布还需 `confirm_release=true`（或 Tag push）。
-- 已实测：dry-run 全流程 success（run 46641006536，四平台确定性）；在 `status=FREEZE_CANDIDATE` 时的未授权发布尝试被按设计拒绝（run 46641062434）。
+- 发布守卫：`contract-package.json.status != FROZEN` 时拒绝发布；contracts JSON 出现 digest/trust 字段时失败；正式发布需独立授权，发布路径以[发布就绪资料 §4](ca-skill-compiler-v3.0.0-readiness.zh-CN.md)为准。
+- 历史验证：dry-run 全流程 success（run 46641006536，四平台确定性）；在 `status=FREEZE_CANDIDATE` 时的未授权发布尝试被按设计拒绝（run 46641062434）。冻结基线与更新后的发布流水线还需执行最终 dry-run。
 
 ## 6. 四平台二进制资产
 
@@ -149,7 +149,7 @@ Native ↔ WASM 一致性由真实 Chromium harness 验证：比较 `BuildResult
 
 | 门禁 | 状态 | 口径 |
 |---|---|---|
-| 全量 Go 测试（真实资产：官方 CA-SL / Owner / Publisher / SR-031 包） | PASS | 本机 2026-12-01，含 `tests/owner` 真实 Owner 22/22、`tests/provider` 三组、`tests/runtime` / interop / golden |
+| 全量 Go 测试（本机输入） | PASS | 本机 2026-12-01，含 `tests/owner` 使用 `TEST_FIXTURE_ONLY` 派生输入（22/22 binding、44 Schema exports）、`tests/provider` 三组、`tests/runtime` / interop / golden |
 | `go vet` / Native / WASM 构建 | PASS | 本机 |
 | CI official input gates | CI success；**Owner step NOT_RUN** | 官方 `ca-sl-1.6.0` 资产 digest 钉死 + 24 Golden（提交报告逐字节一致）+ Python 互操作（CPython 3.14.6 / protobuf 7.36.2）；Owner 资产在私有仓 `env-openamsm`，`OWNER_RELEASE_TOKEN` 未配置，Owner 消费步骤显式 NOT_RUN——**CI NOT_RUN 不得写成 PASS** |
 | CI integration acceptance | CI success | 全量 Go/vet、Native/WASM、CLI E2E、v1alpha5 parity、API2 Chromium parity、跨仓消费与 handoff 上传 |
@@ -160,7 +160,7 @@ Native ↔ WASM 一致性由真实 Chromium harness 验证：比较 `BuildResult
 | 发布流水线 dry-run | success（未发布） | run 46641006536；未授权发布尝试按设计拒绝（run 46641062434） |
 | 发布形态二进制/WASM 端到端 | PASS（CI 之外复核） | dry-run 发布资产消费 dry-run Provider `/2` 包；`check`/`inspect`/`build`/`verify` 全成功；与 Runtime fixture 逐字节一致 |
 
-AC 真实状态（不得升级）：AC-013-01 PASS（历史隔离 PoC，不重跑）；AC-013-02 实现完成并合并、复评留痕，**非 PASS**；AC-013-03 Gate A `APPROVE_FOR_READY` + Gate B `FROZEN`，产品验收未完成；AC-013-04 PARTIAL；AC-013-05 BLOCKED（发布授权）；AC-013-06 PARTIAL；AC-013-07 BLOCKED；AC-029-05 BLOCKED（Provider 2.0.0 / G0-06）；AC-029-10 本机真实资产 PASS、**CI Owner step NOT_RUN**。明细见 [AC 证据矩阵](../design/compiler-3.0.0-ac-evidence-20261130.zh-CN.md)与[闭环状态矩阵 §3](../design/api2-closure-status-20261201.zh-CN.md)。
+AC 真实状态（不得升级）：AC-013-01 PASS（历史隔离 PoC，不重跑）；AC-013-02 实现完成并合并、复评留痕，**非 PASS**；AC-013-03 Gate A `APPROVE_FOR_READY` + Gate B `FROZEN`，产品验收未完成；AC-013-04 PARTIAL；AC-013-05 BLOCKED（发布授权）；AC-013-06 PARTIAL；AC-013-07 BLOCKED；AC-029-05 BLOCKED（Provider 2.0.0 / G0-06）；AC-029-10 本机 `TEST_FIXTURE_ONLY` 派生测试 PASS、**Owner 正式资产消费 CI NOT_RUN**。明细见 [AC 证据矩阵](../design/compiler-3.0.0-ac-evidence-20261130.zh-CN.md)与[闭环状态矩阵 §3](../design/api2-closure-status-20261201.zh-CN.md)。
 
 ## 11. 升级与兼容性之外的已知限制和未完成事项
 
@@ -182,7 +182,7 @@ AC 真实状态（不得升级）：AC-013-01 PASS（历史隔离 PoC，不重�
 - G.4 显式空 `schemaId`：Compiler / Runtime 接受，但 JSON Schema `minLength:1` 不接受（已记录的三层差异）。
 - 部分 `maxItems` / `maxLength` 约束尚未完整实施；no-digest 负测覆盖偏窄。
 - Runtime 全仓 build/vet 因私有 `nodus` 依赖未执行（consumer 测试、Ubuntu/Windows consumer-gate 与 `handoff-drift` 有成功证据）。
-- Owner 门禁 CI 凭据 `OWNER_RELEASE_TOKEN` 未配置：CI Owner 消费长期 NOT_RUN，真实 Owner 门禁目前只在持资产机器执行（本机 PASS 已记录）。
+- Owner 门禁 CI 凭据 `OWNER_RELEASE_TOKEN` 未配置。Owner 正式资产消费 CI 为 `NOT_RUN`，正式消费资格尚无 CI 证据。本机 PASS 仅覆盖 `TEST_FIXTURE_ONLY` 派生输入。Publisher 1.6.0 尚未正式发布。Compiler 独立发布门禁没有 Owner CI 依赖。
 - Script 执行契约（Host Script Runner、进程/能力模型、错误与回执语义）与 Evidence Descriptor 业务语义在 `/2` 之外，本发布不声称。
 
 ## 12. 发布执行边界与回填项
