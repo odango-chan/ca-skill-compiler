@@ -1,0 +1,48 @@
+name: Release workflow guard
+
+# Regression checks for the guarded Compiler 3.0.0 Tag/Release pipeline.
+#
+# This job proves the release-authorization conditions without pushing a tag or
+# creating a Release:
+#
+#   * `workflow_dispatch` on main/branch never publishes, even with
+#     `dry_run=false, confirm_release=true` (the historical v3.0.0-dry-run bug);
+#   * a Release is possible only from the annotated `v3.0.0` tag ref;
+#   * lightweight/wrong/malformed tags, tag-vs-checkout SHA mismatches and a
+#     non-FROZEN contract package all fail closed;
+#   * dry-run runs always carry the `<target>-dry-run` asset label.
+#
+# It runs `scripts/test-release-identity.sh`, which exercises the same
+# `scripts/release-identity.sh` decision logic the release workflow executes.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/compiler-3.0.0-release.yml"
+      - ".github/workflows/release-workflow-guard.yml"
+      - "scripts/release-identity.sh"
+      - "scripts/test-release-identity.sh"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/compiler-3.0.0-release.yml"
+      - ".github/workflows/release-workflow-guard.yml"
+      - "scripts/release-identity.sh"
+      - "scripts/test-release-identity.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  release-identity-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release identity and publish-authorization regression checks
+        run: bash scripts/test-release-identity.sh
+
+      - name: Diff whitespace check
+        run: git diff --check

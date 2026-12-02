@@ -43,12 +43,15 @@
 
 ## 3.1 发布流水线（已入仓，fail-closed）
 
-`.github/workflows/compiler-3.0.0-release.yml` 已提供受保护的 Tag/Release 流水线：
+`.github/workflows/compiler-3.0.0-release.yml` 已提供受保护的 Tag/Release 流水线；发布身份由 `scripts/release-identity.sh` 单点判定（fail-closed）：
 
-- 触发：`v3.0.*` tag push 或 workflow_dispatch（`dry_run` 默认 true、`confirm_release` 默认 false）；
-- 资产：`skillc2` linux/amd64、linux/arm64、darwin/arm64、windows/amd64（双构建 `cmp` 确定性校验）+ `skillc2-<tag>.wasm` + `wasm_exec-<tag>.js` + `ca-skill-compiler-contracts-2-<tag>.zip` + 资产级 `SHA256SUMS`；
-- 守卫：`contracts/2/contract-package.json.status != FROZEN` 时**拒绝发布**；contracts JSON 出现 digest/trust 字段时失败；
-- 契约状态已满足 FROZEN 发布前置；但当前仍 `NOT_RELEASED / RELEASE_NOT_AUTHORIZED`。dry-run 默认只构建/上传 workflow artifact，不创建 Release；正式发布仍需独立授权与 `confirm_release=true`。
+- 触发：`v3.0.*` tag push，或 workflow_dispatch（`dry_run` 默认 true；`confirm_release` 仅在 dispatch 选择 `v3.0.0` tag ref 时可能生效）；
+- 发布身份校验（任一不满足即拒绝并退出）：ref 必须是 `refs/tags/v3.0.0`（`^v[0-9]+\.[0-9]+\.[0-9]+$` 且等于 `RELEASE_TARGET_TAG`）；必须是 annotated tag 对象（lightweight tag 拒绝）；tag peel 后的 commit SHA 必须等于实际 checkout 的 SHA；
+- 分支（含 main）上的 workflow_dispatch **永不发布**：即使 `dry_run=false, confirm_release=true` 也直接报错退出；非发布运行的资产版本恒为 `v3.0.0-dry-run`，不会被当成正式版本；
+- 守卫：`contracts/2/contract-package.json.status != FROZEN` 时**拒绝发布**（dry-run 构建不依赖该状态、可独立执行）；contracts JSON 出现 digest/trust 字段时失败；资产级 `SHA256SUMS` 保留，契约内容不引入 digest/signature/trust；
+- 正式发布路径仅有两条：推送 annotated `v3.0.0` tag，或在 `v3.0.0` tag ref 上 dispatch `dry_run=false, confirm_release=true`；两者都仍需独立授权；
+- 回归检查：`scripts/test-release-identity.sh` 覆盖“main dispatch 试图发布→拒绝”“lightweight tag→拒绝”“tag/SHA 不一致→拒绝”“非 FROZEN→拒绝”“dry-run 恒用 `-dry-run` 标签”等条件，由 `.github/workflows/release-workflow-guard.yml` 在 PR 上执行；
+- 契约状态已满足 FROZEN 发布前置；但当前仍 `NOT_RELEASED / RELEASE_NOT_AUTHORIZED`。dry-run 只构建/上传 workflow artifact，不创建 tag/Release。
 - 本机已模拟验证：四平台 native 双构建字节一致、WASM + wasm_exec 生成、contracts zip 生成、digest guard 0 命中、资产级 checksum 生成。
 
 ## 4. 建议 Release 步骤骨架（仅在授权后执行）

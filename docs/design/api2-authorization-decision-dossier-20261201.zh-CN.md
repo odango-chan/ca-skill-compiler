@@ -37,7 +37,7 @@ Compiler #92 与 Runtime #187 已按单维护者例外串行合并；Gate A `APP
 | 决策 | 授权创建 `v3.0.0` tag 并发布 GitHub Release |
 | 输入 | `docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md`；`.github/workflows/compiler-3.0.0-release.yml` |
 | 现有证据 | dry-run 真实 success（run 46641006536；四平台确定性构建/WASM/contracts/资产级 SHA256SUMS）；发布尝试 fail-closed（46641062434）；dry-run 资产独立复核 PASS；发布二进制跨资产 E2E + 逐字节复现 Runtime fixture + WASM 功能验证 |
-| 决策后动作 | Gate B 合入后推送 `v3.0.0` tag（annotated）或 dispatch `dry_run=false, confirm_release=true`；照 release notes 引用验证矩阵 |
+| 决策后动作 | Gate B 合入后推送 annotated `v3.0.0` tag，或在 `v3.0.0` tag ref 上 dispatch `dry_run=false, confirm_release=true`（分支/main dispatch 永不发布）；照 release notes 引用验证矩阵 |
 | 可验证结果 | Release 资产与 dry-run 同构；tag 重建重跑全量测试 run 记录 |
 | 风险/注意 | 未授权前不得创建 tag；release notes 不得把 PARTIAL/BLOCKED 写成 PASS；下游 Owner 门禁 token 仍 NOT_RUN |
 
