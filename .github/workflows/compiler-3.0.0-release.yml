@@ -197,4 +197,4 @@ jobs:
           gh release create "${TAG}" dist/* \
             --verify-tag \
             --title "CA Skill Compiler ${TAG}" \
-            --notes "Compiler 3.0.0 / API \`/2\` (contracts status FROZEN). Assets are built from the tagged commit; SHA256SUMS is asset-level only. See docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md for the verification matrix and known boundaries (Provider 2.0.0 / SR-031 / Runtime acceptance are separate)."
+            --notes "Compiler 3.0.0 / API \`/2\` (contracts status FROZEN). Assets are built from the tagged commit; SHA256SUMS is asset-level only. See docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md for the verification matrix and known boundaries (Provider 2.0.0 / SR-031 / Runtime acceptance are separate). Owner official asset consumption CI: NOT_RUN (OWNER_RELEASE_TOKEN is not configured). Local TEST_FIXTURE_ONLY derived-input tests passed. Official Owner consumption remains unverified, and Publisher 1.6.0 has not been released. Compiler independent publication does not depend on Owner CI."

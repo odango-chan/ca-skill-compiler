@@ -50,7 +50,7 @@
 - 分支（含 main）上的 workflow_dispatch **永不发布**：即使 `dry_run=false, confirm_release=true` 也直接报错退出；非发布运行的资产版本恒为 `v3.0.0-dry-run`，不会被当成正式版本；
 - 守卫：`contracts/2/contract-package.json.status != FROZEN` 时**拒绝发布**（dry-run 构建不依赖该状态、可独立执行）；contracts JSON 出现 digest/trust 字段时失败；资产级 `SHA256SUMS` 保留，契约内容不引入 digest/signature/trust；
 - 正式发布路径仅有两条：推送 annotated `v3.0.0` tag，或在 `v3.0.0` tag ref 上 dispatch `dry_run=false, confirm_release=true`；两者都仍需独立授权；
-- 发布前须在 GitHub Release 正文披露 Owner 正式资产消费 CI 为 `NOT_RUN` 及本机 `TEST_FIXTURE_ONLY` 证据范围。当前流水线内置正文缺少该披露。
+- GitHub Release 内置正文已披露 Owner 正式资产消费 CI 为 `NOT_RUN` 及本机 `TEST_FIXTURE_ONLY` 证据范围。发布守卫 CI 检查正文中的披露。
 - 回归检查：`scripts/test-release-identity.sh` 覆盖“main dispatch 试图发布→拒绝”“lightweight tag→拒绝”“tag/SHA 不一致→拒绝”“非 FROZEN→拒绝”“dry-run 恒用 `-dry-run` 标签”等条件，由 `.github/workflows/release-workflow-guard.yml` 在 PR 上执行；
 - 契约状态已满足 FROZEN 发布前置；但当前仍 `NOT_RELEASED / RELEASE_NOT_AUTHORIZED`。dry-run 只构建/上传 workflow artifact，不创建 tag/Release。
 - 本机已模拟验证：四平台 native 双构建字节一致、WASM + wasm_exec 生成、contracts zip 生成、digest guard 0 命中、资产级 checksum 生成。
