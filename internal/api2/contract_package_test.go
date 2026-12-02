@@ -5,7 +5,8 @@ package api2
 // `contracts/2/contract-package.json` is the single machine-readable index of
 // the `/2` contract family that a Provider 2.0.0 Publisher pins. This test keeps
 // the index, the schemas and the Go constants in agreement, and keeps the
-// no-digest rule fail-closed. It guards the Gate B frozen state; it does not authorize a product release.
+// no-digest rule fail-closed and guards the Gate B frozen state.
+// It does not authorize a product release.
 
 import (
 	"bytes"
