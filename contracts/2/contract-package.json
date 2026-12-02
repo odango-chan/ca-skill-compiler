@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "apiFamily": "2",
   "languageTarget": "connectionagent.io/v1.6.0",
-  "status": "FREEZE_CANDIDATE",
+  "status": "FROZEN",
   "contracts": [
     {
       "name": "BuildRequest",
@@ -40,6 +40,6 @@
     "Provider 2.0.0 Publisher produces connectionagent.io/interface-package/2 manifests; Compiler 3.0.0 consumes them only as resolved dependency snapshots supplied by the caller.",
     "Exact dependency identity is the logical tuple (dependencyId, stablePackageId, version, publisher.id, publisher.kind, languageTarget) plus the caller-supplied immutable snapshot bytes. No digest, checksum, signature or trust registry is defined.",
     "A Schema-only Interface Package exports schemas and nothing else; zero Capability and zero Callable exports are legal.",
-    "This contract package stays a freeze candidate until SR-013 independent review completes; it is not a released consumption contract."
+    "This contract package is frozen as the Compiler /2 contract family. This freeze is not a Compiler 3.0.0 release, a Publisher release, Runtime wiring, Skill Studio migration, or downstream product qualification; each remains subject to its own authorization and acceptance gate."
   ]
 }

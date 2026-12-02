@@ -1,6 +1,6 @@
 # CA Skill Compiler — `/2` compiler-owned contracts
 
-**Status: FREEZE CANDIDATE — `PENDING_INDEPENDENT_REVIEW`. Not released, not frozen, and not a substitute for SR-013 approval.**
+**Status: FROZEN (Gate B contract freeze). This is a contract freeze only; it is not a Compiler 3.0.0 release, downstream product qualification, or substitute for the Next SR-013 governance record.**
 
 This directory holds the single Compiler-owned machine contract family for the only
 new language target, CA-SL 1.6.0. The API identities are not chosen here: they are
@@ -23,7 +23,7 @@ no version dispatch, no alias and no migration path: a request with any other
 
 The family is also machine-described: [`contract-package.json`](contract-package.json)
 lists the five contracts, their `apiVersion`, schema `$id` and the
-`FREEZE_CANDIDATE` status. A Provider / Publisher consumption guide is in
+`FROZEN` status. A Provider / Publisher consumption guide is in
 [`PROVIDER-HANDOFF.md`](PROVIDER-HANDOFF.md). `internal/api2/contract_package_test.go`
 fails if the index, the schemas and the Go constants disagree, if a schema on disk
 is missing from the index, or if a digest field appears.
@@ -392,6 +392,7 @@ These are explicitly recorded rather than silently assumed:
    dependency kind remains absent until SR-031 publishes the frozen wire fields
    (see decision 2).
 
-These files remain a **freeze candidate** until the formal freeze decision is
-recorded; downstream Provider 2.0.0 must not treat them as a released consumption
-contract.
+The `/2` contract family is **FROZEN**. This is a contract freeze only;
+downstream Provider 2.0.0 must still wait for the separately authorized
+Compiler 3.0.0 and Provider release gates before treating it as a released
+consumption contract.

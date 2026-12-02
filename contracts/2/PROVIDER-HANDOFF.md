@@ -1,8 +1,9 @@
 # Provider 2.0.0 hand-off: the Compiler `/2` Interface Package contract
 
-> Status: **FREEZE CANDIDATE**. Not reviewed, not frozen, not released. Do not
-> cite this page as a consumption agreement until SR-013 independent review and
-> the Compiler 3.0.0 release complete.
+> Status: **FROZEN (contract only)**. This is not a Compiler 3.0.0 release,
+> Publisher release, or downstream product qualification. Do not cite this page
+> as a published consumption agreement until the separately authorized Compiler
+> 3.0.0 and Publisher release gates complete.
 
 This page is the consumption guide for the only machine contract a Provider /
 Publisher needs in order to produce something Compiler 3.0.0 accepts:

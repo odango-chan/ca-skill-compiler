@@ -2,20 +2,20 @@
 
 > 文档类型：**决策卷宗 / 输入材料**。不是发布声明、不是冻结决定、不是 AC 批准。
 > 用途：把当前阻塞收尾的每一项外部决策，收敛为"决策内容 + 现有证据 + 需要执行的动作 + 决策后可验证结果"，便于总控/独立复评逐项裁决。
-> 基线：Compiler `3197573`、Publisher `99541d9`、SR-031 `e9a5bf9`、Runtime `ce919a4`、Studio `9505e9f`（2026-12-01）。
+> 当前基线：Compiler main `a31f3718a4db44dfde75e22b821acd3afe3b267b`（Gate A PR #92 merge）；Runtime main `f193039e666772b98f3aae2232ee9894a3ea5ee3`（Gate A PR #187 merge）；Publisher `99541d9`、SR-031 `e9a5bf9`、Studio `9505e9f`（其余基线沿用原盘点）。
 > 相关：`docs/design/api2-closure-status-20261201.zh-CN.md`（闭环矩阵）、`docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`（冻结输入包）、`docs/design/compiler-3.0.0-ac-evidence-20261130.zh-CN.md`（AC 证据）。
 
 ## 0. 当前状态一句话
 
-生产端（Compiler/Publisher）与跨生产者、Compiler→Runtime handoff 的证据已收敛且发布路径全部 fail-closed；**剩下的是 5 项外部决策**（冻结 1 项 + 发布授权 3 项 + 启动实施 1 项），本仓不再有可独立推进的工程项。
+Compiler #92 与 Runtime #187 已按单维护者例外串行合并；Gate A 的限定范围复核与 Gate B `READY_FOR_FREEZE` 留痕已归档。Gate B Freeze PR 现以 Draft/OPEN 方式提出状态转换，**PR 未合并，main 的 `contracts/2` 仍为 `FREEZE_CANDIDATE`**。剩余事项仍包括正式冻结生效、Gate C/D/E 的独立发布授权，以及 Gate F/G 的启动授权。
 
 ## 1. Gate A — AC-013-03 A 组字段冻结
 
 | 项 | 内容 |
 |---|---|
-| 决策 | 是否按冻结输入包的 A 组结论冻结 `contextBindings[]` 与 `requestSchema`/`when.resolvedRequestSchemaLocation`；B 组（`scripts[]`、`evidenceGuarantees[]`）是否保持 additive |
+| 决策 | 已按 Gate A `APPROVE_FOR_READY` 采纳 A 组 `contextBindings[]` 与 `requestSchema`/`when.resolvedRequestSchemaLocation` 语义；B 组（`scripts[]`、`evidenceGuarantees[]`）继续保持 additive，不纳入本次冻结 |
 | 输入 | `ac-013-03-field-freeze-input-20261201.zh-CN.md`：字段形状、双侧实现、8 个待裁决问题、冻结完成判定 |
-| 现有证据 | Compiler 生成 + Runtime `RecoverContextBindings`/`RecoverRequestSchemas`；handoff fixture 端到端；**发布二进制逐字节复现 fixture**（闭环矩阵 §2.3）；WASM 同源验证（§2.4） |
+| 现有证据 | Gate A final review `APPROVE_FOR_READY`；Compiler #92 merged `a31f3718`；Runtime #187 merged `f193039e`；Gate B Compiler/Runtime exact-head review comments 均为 `READY_FOR_FREEZE`（非 GitHub 原生 APPROVED）；handoff fixture 4/4 字节一致 |
 | 决策后动作 | 更新 `contracts/2` 状态与版本/$id 策略 → 独立复评 PR → 同步 Next SR-013 |
 | 可验证结果 | `contract-package.json` 非 FREEZE_CANDIDATE；发布流水线 frozen gate 放行 |
 | 风险/注意 | 不得由实施者自批；`scripts[]`/`evidenceGuarantees[]` 的 Host/Owner 运行时语义未定义，提前冻结会把未定义语义写入正式契约 |
@@ -24,10 +24,10 @@
 
 | 项 | 内容 |
 |---|---|
-| 决策 | Gate A 结论落地为 `contract-package.json.status = FROZEN` + 版本策略（是否需要新的契约版本号） |
+| 决策 | 本 PR 提议将 `contract-package.json.status` 从 `FREEZE_CANDIDATE` 改为 `FROZEN`；版本保持 `3.0.0`、`apiFamily=2`、五份 Schema 的 `$id`/`apiVersion` 不变。该提议在 PR 合并前不生效，main 仍为 `FREEZE_CANDIDATE` |
 | 输入 | 冻结输入包 §5 "冻结完成判定"；Compiler release readiness §3.1 |
-| 现有证据 | 五份 Schema 与 `contract-package.json` 已入仓；发布流水线在 FROZEN 前拒绝发布（真实 CI 验证，run 46641062434） |
-| 决策后动作 | 独立复评 PR 合入；Tag/Release 前最后一轮真实资产全量测试 |
+| 现有证据 | Gate B `READY_FOR_FREEZE`；Compiler #92 / Runtime #187 已合并；八个冻结输入文件 SHA-256 固定记录见 `api2-contract-freeze-record-20261202.zh-CN.md`；发布流水线在 FROZEN 前拒绝发布（run 46641062434） |
+| 决策后动作 | 对本 Freeze PR 最终 Head 完成定向复核与 exact-head CI；另行授权后方可合并。合并后再同步 Next SR-013 §2/§5.5；Tag/Release 仍需单独授权 |
 | 风险/注意 | FROZEN 后任何字段改动都需要新契约版本；不能在 FROZEN 前用候选字段做生产契约 |
 
 ## 3. Gate C — Compiler 3.0.0 Tag/Release
