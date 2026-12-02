@@ -2,11 +2,23 @@ name: CA Skill Compiler 3.0.0 release (guarded)
 
 # Guarded Tag/Release pipeline for Compiler 3.0.0 / API `/2`.
 #
-# This workflow is intentionally FAIL-CLOSED: it builds and checksum-verifies the
-# release assets, but it refuses to publish a GitHub Release unless the frozen
-# contract status is `FROZEN` AND a human explicitly confirms the release
-# (tag push, or workflow_dispatch with confirm_release=true). Compiler 3.0.0 is
-# currently a FREEZE_CANDIDATE, so a real release cannot happen by accident.
+# A GitHub Release is created ONLY when this run has the release identity of the
+# formal target tag. Concretely, every one of these must hold:
+#
+#   1. the run ref is `refs/tags/v3.0.0` (RELEASE_TARGET_TAG, the only release
+#      target), resolved by scripts/release-identity.sh;
+#   2. the tag matches vX.Y.Z, equals RELEASE_TARGET_TAG, is an ANNOTATED tag
+#      object, and peels to exactly the checked-out commit (SHA);
+#   3. `contracts/2/contract-package.json.status` is `FROZEN`;
+#   4. the run is a tag push, or a `workflow_dispatch` explicitly started on that
+#      tag ref with `confirm_release=true` and `dry_run=false`.
+#
+# A `workflow_dispatch` on `main` or any branch NEVER creates a Release,
+# regardless of inputs: `scripts/release-identity.sh` refuses the publish path
+# with a hard error, so the historical `v3.0.0-dry-run` Release bug cannot
+# recur. The contract freeze is required only for publishing; dry-run builds are
+# fully independent (build, verify, upload workflow artifact) and create no tag
+# and no Release.
 #
 # A green run is not a release and not AC acceptance. Artifact content carriers
 # (contracts, Artifact/Interface Package) must never include digest fields;
@@ -23,12 +35,15 @@ on:
         type: boolean
         default: true
       confirm_release:
-        description: "Explicitly confirm a real Release (requires FROZEN contract)"
+        description: "Publish only when dispatched on the v3.0.0 tag ref; a branch dispatch is a dry run"
         type: boolean
         default: false
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TARGET_TAG: "v3.0.0"
 
 jobs:
   release:
@@ -45,26 +60,7 @@ jobs:
           go-version: "1.27.4"
           cache: true
 
-      - name: Resolve release identity
-        id: identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            tag="${GITHUB_REF_NAME}"
-            if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::release tags must be vX.Y.Z, got ${tag}"
-              exit 1
-            fi
-          else
-            tag="v3.0.0-dry-run"
-          fi
-          sha="$(git rev-parse HEAD)"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-          echo "release identity: tag=${tag} sha=${sha}"
-
-      - name: Enforce frozen-contract gate
+      - name: Enforce frozen-contract gate (fail-closed)
         id: gate
         shell: bash
         run: |
@@ -77,12 +73,18 @@ jobs:
           )"
           echo "contract-package status: ${status}"
           echo "status=${status}" >> "$GITHUB_OUTPUT"
-          if [[ "${status}" == "FROZEN" ]]; then
-            echo "release_ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "release_ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::contract-package status is ${status}; assets may be built but no Release will be published."
+          if [[ "${status}" != "FROZEN" ]]; then
+            echo "::warning::contract-package status is ${status}; publication is refused and only a dry-run build may proceed."
           fi
+
+      - name: Resolve release identity and authorize publish (fail-closed)
+        id: identity
+        shell: bash
+        env:
+          CONFIRM_RELEASE: ${{ inputs.confirm_release }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONTRACT_STATUS: ${{ steps.gate.outputs.status }}
+        run: bash scripts/release-identity.sh
 
       - name: Full Go test suite
         run: GOWORK=off go test ./... -count=1
@@ -92,9 +94,11 @@ jobs:
 
       - name: Build native skillc2 binaries (deterministic)
         shell: bash
+        env:
+          ASSET_VERSION: ${{ steps.identity.outputs.asset_version }}
         run: |
           set -euo pipefail
-          version="${{ steps.identity.outputs.tag }}"
+          version="${ASSET_VERSION:?release identity did not provide an asset version}"
           mkdir -p dist
           build() {
             local goos="$1" goarch="$2" extension="$3"
@@ -113,9 +117,11 @@ jobs:
 
       - name: Build skillc2 WASM worker assets
         shell: bash
+        env:
+          ASSET_VERSION: ${{ steps.identity.outputs.asset_version }}
         run: |
           set -euo pipefail
-          version="${{ steps.identity.outputs.tag }}"
+          version="${ASSET_VERSION:?release identity did not provide an asset version}"
           CGO_ENABLED=0 GOOS=js GOARCH=wasm \
             go build -trimpath -buildvcs=false -o "dist/skillc2-${version}.wasm" ./cmd/skillc2-wasm
           goroot="$(go env GOROOT)"
@@ -127,9 +133,11 @@ jobs:
 
       - name: Package the `/2` contract family
         shell: bash
+        env:
+          ASSET_VERSION: ${{ steps.identity.outputs.asset_version }}
         run: |
           set -euo pipefail
-          version="${{ steps.identity.outputs.tag }}"
+          version="${ASSET_VERSION:?release identity did not provide an asset version}"
           zip -qr "dist/ca-skill-compiler-contracts-2-${version}.zip" contracts/2
           test -f "dist/ca-skill-compiler-contracts-2-${version}.zip"
 
@@ -154,35 +162,39 @@ jobs:
           path: dist
           if-no-files-found: error
 
-      - name: Refuse to publish unless frozen and explicitly authorized
-        if: ${{ inputs.confirm_release == true || github.event_name == 'push' }}
-        shell: bash
-        env:
-          CONTRACT_STATUS: ${{ steps.gate.outputs.status }}
-          RELEASE_READY: ${{ steps.gate.outputs.release_ready }}
-          DRY_RUN: ${{ inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          if [[ "${RELEASE_READY}" != "true" ]]; then
-            echo "::error::Refusing to publish ${SHOULD_PUBLISH_TAG:-release}: contract status is ${CONTRACT_STATUS}, not FROZEN. Compiler 3.0.0 remains FREEZE_CANDIDATE until the independent freeze decision and release authorization."
-            exit 1
-          fi
-          if [[ "${DRY_RUN:-false}" == "true" ]]; then
-            echo "Dry run confirmed: assets verified, no Release published."
-          fi
-
       - name: Publish the GitHub Release
-        if: ${{ (inputs.confirm_release == true && inputs.dry_run != true) || github.event_name == 'push' }}
+        if: ${{ steps.identity.outputs.publish == 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.identity.outputs.tag }}
+          ASSET_VERSION: ${{ steps.identity.outputs.asset_version }}
+          TAG_COMMIT: ${{ steps.identity.outputs.tag_commit }}
+          CONTRACT_STATUS: ${{ steps.gate.outputs.status }}
         run: |
           set -euo pipefail
-          if [[ "${{ steps.gate.outputs.release_ready }}" != "true" ]]; then
-            echo "::error::unreachable: frozen-contract gate did not pass"
+          # Defense in depth: re-assert the identity right before publishing.
+          if [[ "${TAG}" != "${RELEASE_TARGET_TAG}" ]]; then
+            echo "::error::release tag '${TAG}' is not the formal target '${RELEASE_TARGET_TAG}'"
+            exit 1
+          fi
+          if [[ "${ASSET_VERSION}" != "${RELEASE_TARGET_TAG}" ]]; then
+            echo "::error::asset version '${ASSET_VERSION}' is not the formal target '${RELEASE_TARGET_TAG}'"
+            exit 1
+          fi
+          if [[ "${CONTRACT_STATUS}" != "FROZEN" ]]; then
+            echo "::error::contracts status is ${CONTRACT_STATUS}, not FROZEN"
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "${TAG_COMMIT}" ]]; then
+            echo "::error::checkout HEAD moved away from the validated tag commit ${TAG_COMMIT}"
+            exit 1
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "::error::release ${TAG} already exists; (this workflow never overwrites) published releases are immutable"
             exit 1
           fi
           gh release create "${TAG}" dist/* \
+            --verify-tag \
             --title "CA Skill Compiler ${TAG}" \
-            --notes "Compiler 3.0.0 / API \`/2\` (contracts status FROZEN). Assets are built from the tagged commit; SHA256SUMS is asset-level only. See docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md for the verification matrix and known boundaries (Provider 2.0.0 / SR-031 / Runtime acceptance are separate)."
+            --notes "Compiler 3.0.0 / API \`/2\` (contracts status FROZEN). Assets are built from the tagged commit; SHA256SUMS is asset-level only. See docs/releases/ca-skill-compiler-v3.0.0-readiness.zh-CN.md for the verification matrix and known boundaries (Provider 2.0.0 / SR-031 / Runtime acceptance are separate). Owner official asset consumption CI: NOT_RUN (OWNER_RELEASE_TOKEN is not configured). Local TEST_FIXTURE_ONLY derived-input tests passed. Official Owner consumption remains unverified, and Publisher 1.6.0 has not been released. Compiler independent publication does not depend on Owner CI."
