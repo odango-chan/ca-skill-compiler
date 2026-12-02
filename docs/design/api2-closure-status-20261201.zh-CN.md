@@ -3,6 +3,7 @@
 > 文档类型：**闭环状态盘点**，不是发布声明、不是 AC 批准、不是完成宣告。
 > 用途：把"完成标准（Compiler、Publisher、Source Bundle、Runtime、Skill Studio 形成完整 `/2` 消费闭环）"逐条映射到**当前真实证据**与**未完成项**，供总控判断还差什么。
 > 基线：Compiler main `732c1bd`、Publisher main `99541d9`、SR-031 main `e9a5bf9`、Runtime main `ce919a4`、Studio main `9505e9f`（2026-12-01 盘点）。
+> 2026-12-02 收档更新：Gate A（AC-013-03 A 组字段冻结）第四轮独立复核为 `APPROVE_FOR_READY`（限定范围，PR #92 `90533cf` / #187 `93086c1`）；契约仍未 FROZEN，闭环未完成，详见 `api2-authorization-decision-dossier-20261201.zh-CN.md` §1。
 
 ## 1. 闭环边（谁 → 谁）状态
 
@@ -13,9 +14,9 @@
 | 3 | Source Bundle → Compiler（interim bridge） | **真实数据 E2E + CI PASS** | ca-skills bridge（真实 3GPP bundle 本机）+ Compiler `TestRealSR031SchemaOnlyPackage`；CI 用 pinned synthetic 包真实执行 | 正式 SR-031 Bundle 未发布；interim 非冻结 wire |
 | 4 | Publisher + Source Bundle 同一 Skill | **CI/本机真实 PASS** | `TestCrossProducerAPIConsumptionLoop`（2 依赖、3 contexts、external OAS3 root；CI run 已记录） | 同上 |
 | 5 | Compiler → Runtime（Artifact handoff） | **真实 artifact + Runtime 消费 + 确定性 drift** | Compiler CI 上传 `compiler-api2-artifact-handoff`（provenance 固定 `COMPILER_COMMIT`）；Runtime `TestConsumeCompilerProducedArtifactHandoff`（linux+windows）；Runtime `handoff-drift` job `RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT` | Runtime 未接线执行 |
-| 6 | Runtime 消费 `/2`（产品接线） | **未实施（BLOCKED_ON_AC_013_03_FREEZE）** | consumer 包（decode/validate/Context/requestSchema 恢复）+ wiring 方案（ca-runtime PR #184，merged `ce919a4`） | AC-013-03 A 组冻结；RuntimeHost/ArtifactResolver 接入；执行语义（when/scripts/evidence）未冻结 |
+| 6 | Runtime 消费 `/2`（产品接线） | **未实施（Gate A 已 `APPROVE_FOR_READY`；Gate B / 冻结未启动）** | consumer 包（decode/validate/Context/requestSchema 恢复）+ wiring 方案（ca-runtime PR #184，merged `ce919a4`）；Gate A 第四轮独立复核 `APPROVE_FOR_READY`（限 A 组语义，PR #92 `90533cf` / #187 `93086c1`，见决策卷宗 §1） | `contracts/2` 正式 FROZEN（Gate B）与接线启动授权；RuntimeHost/ArtifactResolver 接入；执行语义（when/scripts/evidence）未冻结 |
 | 7 | Skill Studio 消费 `/2` | **未实施（BLOCKED_EXTERNAL_INPUT）** | 只读迁移清单（Studio PR #310，M1–M13/S1–S6）；Issue #308 wait 条件 | `/2` 契约正式冻结/发布；迁移未授权 |
-| 8 | 发布/冻结闭环 | **材料齐备、未授权** | Compiler/Publisher/SR-031 readiness 文档；三条受保护发布流水线（Compiler guarded workflow、Publisher 授权门禁、SR-031 guarded workflow）；未授权发布尝试均被真实 CI 拒绝（见 §2）；Publisher 发布布局缺陷（旧 v1.1.0 `runtime/` 树假设）已由 dry-run 发现并修复（ca-client-tools PR #54，merged `99541d9`），新增 fail-closed layout 断言 | AC-013-03 A 组冻结决议；三处发布授权；SR-031 签认 |
+| 8 | 发布/冻结闭环 | **材料齐备、未授权** | Compiler/Publisher/SR-031 readiness 文档；三条受保护发布流水线（Compiler guarded workflow、Publisher 授权门禁、SR-031 guarded workflow）；未授权发布尝试均被真实 CI 拒绝（见 §2）；Publisher 发布布局缺陷（旧 v1.1.0 `runtime/` 树假设）已由 dry-run 发现并修复（ca-client-tools PR #54，merged `99541d9`），新增 fail-closed layout 断言 | Gate B 冻结授权（Gate A 已 `APPROVE_FOR_READY`）；三处发布授权；SR-031 签认 |
 
 ## 2. 受保护发布/冻结路径的真实验证
 
@@ -96,7 +97,7 @@ Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-
 |---|---|---|
 | AC-013-01 | PASS（历史隔离 PoC/归档完整性） | 不重跑 |
 | AC-013-02 | 实现完成并合并 + 独立复评已记录；**非 PASS** | 剩余为正式发布证据 |
-| AC-013-03 | **冻结候选**；A/B 组冻结输入包已入仓 | 未冻结；真实 Runtime 集成未执行 |
+| AC-013-03 | **A 组语义 `APPROVE_FOR_READY`（限定）；契约仍冻结候选** | 未 FROZEN（Gate B 未启动）；真实 Runtime 接线未执行；B 组 additive |
 | AC-013-04 | PARTIAL | 正式 SR-031 Golden 仍 BLOCKED |
 | AC-013-05 | BLOCKED | 发布授权 |
 | AC-013-06 | PARTIAL | 正式 3GPP Common Package 未发布 |
@@ -106,7 +107,7 @@ Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-
 
 ## 4. "完整闭环"还差什么（按依赖顺序）
 
-1. **AC-013-03 A 组字段冻结决议**（输入包：`docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`）；
+1. **AC-013-03 A 组字段冻结决议 — 已完成**（2026-12-02 第四轮独立复核 `APPROVE_FOR_READY`，限定范围；输入包：`docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`）；剩余为 Gate B 落地；
 2. `contracts/2` 状态 `FREEZE_CANDIDATE → FROZEN`（独立复评 + PR）；
 3. 三处发布授权（任一顺序，均独立）：
    - Compiler 3.0.0 Tag/Release（执行已验证的 guarded pipeline）；

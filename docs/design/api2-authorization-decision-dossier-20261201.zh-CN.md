@@ -4,10 +4,11 @@
 > 用途：把当前阻塞收尾的每一项外部决策，收敛为"决策内容 + 现有证据 + 需要执行的动作 + 决策后可验证结果"，便于总控/独立复评逐项裁决。
 > 基线：Compiler `3197573`、Publisher `99541d9`、SR-031 `e9a5bf9`、Runtime `ce919a4`、Studio `9505e9f`（2026-12-01）。
 > 相关：`docs/design/api2-closure-status-20261201.zh-CN.md`（闭环矩阵）、`docs/design/ac-013-03-field-freeze-input-20261201.zh-CN.md`（冻结输入包）、`docs/design/compiler-3.0.0-ac-evidence-20261130.zh-CN.md`（AC 证据）。
+> 2026-12-02 收档：Gate A 第四轮独立复核结论为 `APPROVE_FOR_READY`（限定范围）；本卷宗同步 Gate A 状态，其余 Gate 未执行，冻结/发布授权仍待裁决。
 
 ## 0. 当前状态一句话
 
-生产端（Compiler/Publisher）与跨生产者、Compiler→Runtime handoff 的证据已收敛且发布路径全部 fail-closed；**剩下的是 5 项外部决策**（冻结 1 项 + 发布授权 3 项 + 启动实施 1 项），本仓不再有可独立推进的工程项。
+生产端（Compiler/Publisher）与跨生产者、Compiler→Runtime handoff 的证据已收敛且发布路径全部 fail-closed。**Gate A（AC-013-03 A 组字段冻结）已于 2026-12-02 由第四轮独立复核判定 `APPROVE_FOR_READY`（限定范围）；Gate B–G 仍未执行。** 剩余外部决策为 Gate B（冻结落地）、Gate C/D/E（三项发布授权）与 Gate F/G（两项启动实施），本仓不再有可独立推进的工程项。
 
 ## 1. Gate A — AC-013-03 A 组字段冻结
 
@@ -19,6 +20,12 @@
 | 决策后动作 | 更新 `contracts/2` 状态与版本/$id 策略 → 独立复评 PR → 同步 Next SR-013 |
 | 可验证结果 | `contract-package.json` 非 FREEZE_CANDIDATE；发布流水线 frozen gate 放行 |
 | 风险/注意 | 不得由实施者自批；`scripts[]`/`evidenceGuarantees[]` 的 Host/Owner 运行时语义未定义，提前冻结会把未定义语义写入正式契约 |
+| **当前状态（2026-12-02 收档）** | **`APPROVE_FOR_READY`**（限定 Gate A / API `/2` 冻结候选的静态契约与 Compiler/Runtime 消费语义；独立模型复核结论，非 GitHub 原生 `APPROVED`；PR #92 / #187 仍 OPEN / Draft，`contracts/2` 仍 `FREEZE_CANDIDATE`） |
+| 收档固定快照 | Compiler PR [#92](https://github.com/odango-chan/ca-skill-compiler/pull/92) Head `90533cf9e331027581c734045fac382dd259f3f4` / Base `d0d2013d18c6c0554b593916ffcb0f57d889ee06`；Runtime PR [#187](https://github.com/odango-chan/ca-runtime/pull/187) Head `93086c16179c09f478aed902f65306a53159bee9` / Base `980ecb2c593127bfc0b91eb9dd925154e3a82407`；收档复核时两仓 Head/Base 与评审快照一致，未发生后续变化 |
+| 独立复核留痕 | Compiler [review 6144396344](https://github.com/odango-chan/ca-skill-compiler/pull/92#pullrequestreview-6144396344)；Runtime [review 6144396639](https://github.com/odango-chan/ca-runtime/pull/187#pullrequestreview-6144396639)；Issue #62 第四轮裁决 [7334169604](https://github.com/odango-chan/ca-skill-compiler/issues/62#issuecomment-7334169604) |
+| exact-head CI | Compiler [46803294182](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46803294182) / [46803294141](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46803294141) / [46803294123](https://github.com/odango-chan/ca-skill-compiler/actions/runs/46803294123) 均 success（official-inputs 的真实 MAS Owner 包消费步骤为 skipped，不计为已执行）；Runtime [46803330173](https://github.com/odango-chan/ca-runtime/actions/runs/46803330173) success（`consumer-gate` ubuntu/windows 与 `handoff-drift`） |
+| 非阻断后续（不改变结论） | ① `DecodeArtifactManifestJSON` 当前先 typed decode、后 raw-token presence scanner；scanner 仍重新读取原始 bytes 并在返回前拒绝重复 key，但应后续前置到 typed decode 之前，或修正"任意 struct/map 转换前"的文档表述；② OAS3 pointer regex 要求所有深层 token 非空，而 RFC 6901 允许空 token；当前三层一致，后续需明确这是有意子集，或统一放宽并补解析测试 |
+| Gate B 启动条件 | Gate A 收档结论经总控确认后，单独授权 `contract-package.json.status = FROZEN` 与版本/`$id` 策略，完成独立复评与发布前全量真实资产测试；未授权前不得冻结 |
 
 ## 2. Gate B — `contracts/2` 状态 FROZEN
 
