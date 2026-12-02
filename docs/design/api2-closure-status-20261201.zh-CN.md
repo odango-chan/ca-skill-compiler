@@ -15,7 +15,7 @@
 | 5 | Compiler → Runtime（Artifact handoff） | **真实 artifact + Runtime 消费 + 确定性 drift；Gate B consumer 修复已合并** | Compiler CI 上传 `compiler-api2-artifact-handoff`；Runtime `TestConsumeCompilerProducedArtifactHandoff`（linux+windows）；Runtime #187 merge `f193039e`；`handoff-drift` job `RUNTIME_HANDOFF_FIXTURE_MATCHES_COMPILER_OUTPUT` | RuntimeHost/ArtifactResolver 产品接线尚未实施 |
 | 6 | Runtime 消费 `/2`（产品接线） | **未实施（Gate F Runtime 产品接线未授权/未启动）** | consumer 包（decode/validate/Context/requestSchema 恢复）+ wiring 方案（ca-runtime PR #184，merged `ce919a4`）；Gate B consumer 修复已由 #187 合入 `f193039e`；Freeze PR #94 已合并（merge `deb3f31d`） | 契约冻结已由 PR #94 merge `deb3f31d` 生效；RuntimeHost/ArtifactResolver 接入仍未实施；when/scripts/evidence 执行语义仍未验收 |
 | 7 | Skill Studio 消费 `/2` | **未实施（BLOCKED_EXTERNAL_INPUT）** | 只读迁移清单（Studio PR #310，M1–M13/S1–S6）；Issue #308 wait 条件 | `/2` 契约正式冻结/发布；迁移未授权 |
-| 8 | 发布/冻结闭环 | **Gate B FROZEN（PR #94 MERGED）** | Compiler #92 `a31f3718` 与 Runtime #187 `f193039e` 已串行合并；Gate B Freeze PR 提出冻结状态变更及八文件 SHA-256 记录；三条受保护发布流水线仍 fail-closed | main `contracts/2.status=FROZEN`；Gate C/D/E 发布授权与 SR-031 Owner 签认仍未完成 |
+| 8 | 发布/冻结闭环 | **Gate B FROZEN（PR #94 MERGED）** | Compiler #92 `a31f3718` 与 Runtime #187 `f193039e` 已串行合并；Gate B Freeze PR #94 已合并（`deb3f31d`），八文件 SHA-256 记录已归档；三条受保护发布流水线仍 fail-closed | main `contracts/2.status=FROZEN`；Gate C/D/E 发布授权与 SR-031 Owner 签认仍未完成 |
 
 ## 2. 受保护发布/冻结路径的真实验证
 
@@ -107,7 +107,7 @@ Compiler dry-run 同时产出 `skillc2-v3.0.0-dry-run.wasm` + `wasm_exec-v3.0.0-
 ## 4. "完整闭环"还差什么（按依赖顺序）
 
 1. Gate A A 组语义已获 `APPROVE_FOR_READY`，Gate B Freeze PR #94 已合并，main `contracts/2.status=FROZEN`；
-2. 同步 Next SR-013 §2/§5.5；Compiler 3.0.0、Provider 2.0.0、SR-031 发布仍各自需要授权与验收；
+2. Next SR-013 §2/§5.5 同步 PR #190 已建立；Compiler 3.0.0、Provider 2.0.0、SR-031 发布仍各自需要授权与验收；
 3. 三处发布授权（任一顺序，均独立）：
    - Compiler 3.0.0 Tag/Release（执行已验证的 guarded pipeline）；
    - Provider 2.0.0 Release（设置 `PROVIDER_RELEASE_APPROVED`）；
