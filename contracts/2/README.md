@@ -1,6 +1,6 @@
 # CA Skill Compiler — `/2` compiler-owned contracts
 
-**Status: FROZEN (Gate B contract freeze). This is a contract freeze only; it is not a Compiler 3.0.0 release or downstream product qualification.**
+**Status: FROZEN (Gate B contract freeze). This is a contract freeze only; it is not a Compiler 3.0.0 release, downstream product qualification, or substitute for the Next SR-013 governance record.**
 
 This directory holds the single Compiler-owned machine contract family for the only
 new language target, CA-SL 1.6.0. The API identities are not chosen here: they are
