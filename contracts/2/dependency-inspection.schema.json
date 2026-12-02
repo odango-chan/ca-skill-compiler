@@ -372,7 +372,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#|#/.*)$"
+          "pattern": "^(?:#|#/(?:[^~]|~(?:0|1))*)?$",
+          "description": "Optional RFC 6901 JSON Pointer fragment of the Schema export. Omitted or explicit empty string means the whole exported file root; every `~` escape must be exactly `~0` or `~1`."
         }
       }
     }

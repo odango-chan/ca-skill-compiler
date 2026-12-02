@@ -13,10 +13,10 @@ package sl16
 // semantics. A pure alias is required: the root file has exactly one `$ref` key
 // and no sibling Schema keywords.
 //
-// The author-side `alias::exportId` spelling is a candidate for the formal
-// CA-SL / Compiler contract: CA-SL §12.1 explicitly leaves the wire spelling to
-// the Compiler Owner and the frozen Golden, so this implementation records it as
-// PENDING independent review rather than claiming it is frozen.
+// The author-side `alias::exportId` spelling is normative for the Compiler `/2`
+// contract family. CA-SL §12.1 leaves the wire spelling to the Compiler Owner and
+// the frozen Golden; this contract fixes the spelling and the Compiler, Runtime
+// reference consumer and tests implement it.
 
 import (
 	"regexp"
@@ -135,9 +135,9 @@ func linkExternalRequestSchema(skill *CheckedSkill, resolved []resolvedSnapshot)
 		return nil, nil, []Diagnostic{diag("SCHEMA_INVALID", external.Ref.Path, external.Ref.Node,
 			"requestSchema external reference must target an openapi-3.0 Schema export, got "+export.Dialect)}
 	}
-	if export.Path == "" || !strings.HasPrefix(export.Pointer, "#/components/schemas/") {
+	if export.Path == "" || !api2.ValidOAS3SchemaPointer(export.Pointer) {
 		return nil, nil, []Diagnostic{diag("SCHEMA_INVALID", external.Ref.Path, external.Ref.Node,
-			"requestSchema external Schema export must select an exact #/components/schemas pointer")}
+			"requestSchema external Schema export must select an exact #/components/schemas/... pointer")}
 	}
 	allowed := allowedSnapshotFiles(*selected.manifest, selected.snapshot.InterfacePackagePath)
 	index := newSnapshotSchemaIndex(selected.snapshot, selected.manifest.Exports, allowed)

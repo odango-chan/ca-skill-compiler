@@ -24,6 +24,10 @@ func gateADependency() map[string]any {
 		"callableExports": []any{},
 		"schemaExports": []any{
 			map[string]any{
+				"id":      "urn:example:ctx:subject",
+				"dialect": "g4",
+			},
+			map[string]any{
 				"id":      "urn:example:3gpp:Root",
 				"dialect": "openapi-3.0",
 			},

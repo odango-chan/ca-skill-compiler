@@ -97,6 +97,9 @@ A Schema-only package may also back a Skill-owned `requestSchema` **external
 OpenAPI 3.0 root**: the Skill entry file is a single `$ref` alias
 `<declared-alias>::<export-id>` with no sibling Schema keyword, and the export
 must be `dialect: openapi-3.0` with an exact `#/components/schemas/...` pointer.
+The pointer is a restricted RFC 6901 subset: every token (the component name and
+each deeper token) must be non-empty, so RFC 6901 empty property-name tokens are
+rejected by the Schema pattern, the Compiler and the Runtime alike.
 The package must therefore publish the original OAS3 file in `files[]`, export
 every Component the selected root can reach, and keep each export pointer exact.
 The Compiler validates the reachable OAS 3.0 Schema Object closure and records the
@@ -145,7 +148,10 @@ resolved dependency and run `Check` (or `Build`):
 ```
 
 A package is consumable exactly when `Check` returns no diagnostics and `Build`
-produces an artifact. Relevant fail-closed codes:
+produces an artifact. Diagnostic `code` values are stable strings but the
+vocabulary is not closed by the JSON Schema: new codes may be added additively,
+and this table lists the codes a Publisher is most likely to encounter, not the
+complete set. Relevant fail-closed codes:
 
 | Code | Meaning |
 |---|---|

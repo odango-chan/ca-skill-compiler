@@ -37,6 +37,15 @@ func decodeStrict(data []byte, out any) error {
 	if _, ok := probe.(map[string]any); !ok {
 		return fmt.Errorf("document must be a JSON object")
 	}
+	// The /2 contracts define no nullable value and no canonical duplicate object
+	// member. Reject both before the typed decode so every decoder has the same
+	// closed view as the published JSON Schema and the raw-bytes presence scanner.
+	if err := rejectNulls(probe, ""); err != nil {
+		return err
+	}
+	if _, err := decodeJSONTreeWithUniqueKeys(data); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
@@ -48,6 +57,29 @@ func decodeStrict(data []byte, out any) error {
 			return fmt.Errorf("unexpected trailing JSON value")
 		}
 		return err
+	}
+	return nil
+}
+
+// rejectNulls rejects any JSON null in the document. The /2 contracts define no
+// nullable field, so a null can only be a producer bug or an attempt to make a
+// required value look absent.
+func rejectNulls(value any, path string) error {
+	switch typed := value.(type) {
+	case nil:
+		return fmt.Errorf("%s must not be null", path)
+	case map[string]any:
+		for key, item := range typed {
+			if err := rejectNulls(item, path+"."+key); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for index, item := range typed {
+			if err := rejectNulls(item, fmt.Sprintf("%s[%d]", path, index)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -177,6 +209,9 @@ func DecodeDependencyInspectionJSON(data []byte) (DependencyInspection, error) {
 func DecodeArtifactManifestJSON(data []byte) (ArtifactManifest, error) {
 	var manifest ArtifactManifest
 	if err := decodeStrict(data, &manifest); err != nil {
+		return ArtifactManifest{}, err
+	}
+	if err := rejectOAS3SchemaIDPresence(data); err != nil {
 		return ArtifactManifest{}, err
 	}
 	var object map[string]json.RawMessage
@@ -901,9 +936,12 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				}
 			case "openapi-3.0":
 				if requestSchema.RootLocation.IsG4() || !requestSchema.RootLocation.IsOAS3() ||
-					!strings.HasPrefix(requestSchema.RootLocation.Pointer, "#/") ||
+					!ValidOAS3SchemaPointer(requestSchema.RootLocation.Pointer) ||
 					ValidatePath(requestSchema.RootLocation.SourceFile) != nil {
-					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + package-relative sourceFile + JSON Pointer"))
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must be dependencyId + package-relative sourceFile + #/components/schemas/... JSON Pointer"))
+				}
+				if requestSchema.RootLocation.SchemaID != "" {
+					diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 root location must not carry schemaId"))
 				}
 				dependency, ok := closureByID[requestSchema.RootLocation.DependencyID]
 				if !ok {
@@ -918,8 +956,11 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", skill.Name, "OAS3 resource must be an external pinned reference"))
 						continue
 					}
-					if !strings.HasPrefix(resource.Pointer, "#/") || ValidatePath(resource.SourceFile) != nil {
-						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a JSON Pointer"))
+					if !ValidOAS3SchemaPointer(resource.Pointer) || ValidatePath(resource.SourceFile) != nil {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource requires a package-relative sourceFile and a #/components/schemas/... JSON Pointer"))
+					}
+					if resource.SchemaID != "" {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", resource.SourceFile, "OAS3 resource must not carry schemaId"))
 					}
 					if resource.DependencyID == requestSchema.RootLocation.DependencyID &&
 						resource.SourceFile == requestSchema.RootLocation.SourceFile &&
@@ -977,6 +1018,16 @@ func ValidateArtifactManifest(manifest ArtifactManifest) []Diagnostic {
 				}
 			} else if when.ResolvedRequestSchemaLocation != nil {
 				diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must be absent without a requestSchemaRef"))
+			}
+			if location := when.ResolvedRequestSchemaLocation; location != nil {
+				if requestSchema := skill.RequestSchema; requestSchema != nil && requestSchema.RootDialect == "openapi-3.0" {
+					if location.SchemaID != "" {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must not carry schemaId for an OAS3 root"))
+					}
+					if !ValidOAS3SchemaPointer(location.Pointer) {
+						diagnostics = append(diagnostics, invalid("SCHEMA_INVALID", when.SourcePath, "when resolvedRequestSchemaLocation must select #/components/schemas/... for an OAS3 root"))
+					}
+				}
 			}
 		}
 	}
