@@ -1,7 +1,7 @@
-# Compiler API `/2` Gate B 冻结提议记录
+# Compiler API `/2` Gate B 冻结记录
 
-> **PROPOSAL_OPEN：仅本 PR 分支提议状态转换。未合并前 main 仍为 `FREEZE_CANDIDATE`。**
-> 本记录不是 main 已冻结声明，不授权 Tag/Release，也不代表产品验收。
+> **FROZEN：Gate B 已于 2026-12-02 生效。** PR #94 已合并，main `contracts/2/contract-package.json.status=FROZEN`。
+> 本记录只确认契约冻结，不授权 Tag/Release，也不代表产品验收。
 
 ## 固定基线与复核
 
@@ -9,11 +9,14 @@
 - Runtime main：`f193039e666772b98f3aae2232ee9894a3ea5ee3`（PR #187 merge）。
 - Gate B Compiler review：[6145386343](https://github.com/odango-chan/ca-skill-compiler/pull/92#pullrequestreview-6145386343)，`READY_FOR_FREEZE`。
 - Gate B Runtime review：[6145386829](https://github.com/odango-chan/ca-runtime/pull/187#pullrequestreview-6145386829)，`READY_FOR_FREEZE`。
-- 汇总报告：[Issue #62 comment 7336234142](https://github.com/odango-chan/ca-skill-compiler/issues/62#issuecomment-7336234142)。
+- 汇总报告：[Issue #62 Gate B report](https://github.com/odango-chan/ca-skill-compiler/issues/62#issuecomment-7336234142)。
+- 最终定向复核：`READY_FOR_FREEZE`，[Issue #62 comment 7337595407](https://github.com/odango-chan/ca-skill-compiler/issues/62#issuecomment-7337595407)。
+- Freeze PR：[PR #94](https://github.com/odango-chan/ca-skill-compiler/pull/94)，最终 Head `907b9eb6af66fea63f83a7b932360907bc9b6e9d`，Merge commit `deb3f31d4e5ccf3bb1568f4997371df40594a50a`。
+- Final Head exact-head CI：Documentation integrity `46828246828`、official input gates `46828246849`、integration acceptance `46828246843`，均 SUCCESS。
 
 #92 → #187 已串行合并。两仓 review 均由唯一维护者账号以 COMMENT 留痕，不是 GitHub 原生 `APPROVED`。仓库所有者授权本轮单维护者例外；使用 GitHub 正常合并接口，没有管理员绕过或伪造 Reviewer。该例外仅适用于本轮集成。
 
-## 冻结范围（本 PR 提议）
+## 冻结范围（Gate B 已生效）
 
 - 五份 Schema、`contract-package.json`、README、PROVIDER-HANDOFF。
 - 保持 `version=3.0.0`、`apiFamily=2`、`languageTarget=connectionagent.io/v1.6.0`。
@@ -22,7 +25,7 @@
 - B 组 `scripts[]` / `evidenceGuarantees[]` 只保留当前 additive wire 形状；Script 执行与 Evidence 业务语义不在本次冻结范围。
 - OAS3 Source Bundle kind 继续留待 SR-031。
 
-本 PR 分支提议将 `contract-package.json.status` 改为 `FROZEN`，同步 README / PROVIDER-HANDOFF 状态行，并将 `contract_package_test.go` 状态守卫改为 `FROZEN`。**合并前不影响 main；main 仍为 `FREEZE_CANDIDATE`。**
+Gate B 通过 PR #94 将 `contract-package.json.status` 改为 `FROZEN`，同步 README / PROVIDER-HANDOFF 状态行，并将 `contract_package_test.go` 状态守卫改为 `FROZEN`。**该状态已在 main 生效（merge `deb3f31d`）。**
 
 ## Gate B 冻结输入 SHA-256
 
@@ -47,11 +50,11 @@
 - Compiler official-inputs 的 MAS Owner package consumption step 为 skipped / NOT_RUN，不计 CI PASS。
 - Runtime 全仓 build/vet 因私有 `nodus` 依赖未执行；consumer 测试、Ubuntu/Windows consumer-gate 与 handoff-drift 有成功证据。
 
-## 本 PR 不执行
+## 冻结后的治理边界
 
-- 不合并本 Freeze PR；不将 main 标记为 `FROZEN`。
+- PR #94 已合并；main 的 `contracts/2.status=FROZEN`。
 - 不创建 Tag/Release；不启动 Gate C–G。
-- 不修改 Next SR-013；Freeze PR 最终复核并另行授权合并后再回填 §2/§5.5。
+- Next SR-013 §2/§5.5 由 Next 仓独立文档 PR 同步；本仓不直接改写 Next。
 - 不把 `READY_FOR_FREEZE` 升级为 AC-013-03 PASS 或产品验收。
 
-本 PR 保持 OPEN / Draft；最终 Head 需 exact-head CI 与定向复核通过，并另行授权后方可合并。
+PR #94 已 MERGED；未创建 Tag/Release，未启动 Gate C–G，未把 `READY_FOR_FREEZE` 或契约冻结升级为 AC-013-03 PASS / 产品验收。
