@@ -99,3 +99,43 @@ func TestDecodeAcceptsCaseVariantsWithoutSchemaID(t *testing.T) {
 		t.Fatalf("case variants without schemaId failed validation: %+v", diagnostics)
 	}
 }
+
+// simpleFoldLongS is U+017F LATIN SMALL LETTER LONG S. EqualFold("s", "?") is
+// true, but strings.ToLower does not normalize them, so this is the exact
+// Unicode Simple Case Folding duplicate-key bypass for Gate A R2 P1-01.
+const simpleFoldLongS = "\u017f"
+
+func TestDecodeRejectsUnicodeSimpleFoldNestedRequestSchemaDuplicate(t *testing.T) {
+	document := `{"skills":[{"requestSchema":{"rootDialect":"openapi-3.0","rootLocation":{"dependencyId":"d","sourceFile":"root.yaml","pointer":"#/components/schemas/Foo"}},"reque` + simpleFoldLongS + `tSchema":{"rootLocation":{"SchemaID":""}}}]}`
+	// The tree scanner must reject the duplicate key pair, and Decode must fail
+	// closed before Validate/Recover could run.
+	if _, err := decodeJSONTreeWithUniqueKeys([]byte(document)); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("tree scanner accepted Unicode Simple Fold duplicate keys: %v", err)
+	}
+	if err := gateAR2DecodeErr(t, document); err == nil {
+		t.Fatal("Decode accepted Unicode Simple Fold duplicate keys")
+	}
+}
+
+func TestJSONTreeRejectsUnicodeSimpleFoldDuplicateKeys(t *testing.T) {
+	cases := map[string]string{
+		"requestSchema/long-s": `{"requestSchema":{},"reque` + simpleFoldLongS + `tSchema":{}}`,
+		"skills/long-s":        `{"skills":[],"` + simpleFoldLongS + `kills":[]}`,
+		"ascii case":           `{"skills":[],"Skills":[]}`,
+		"rootLocation":         `{"rootLocation":{"dependencyId":"d"},"RootLocation":{}}`,
+	}
+	for name, document := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := decodeJSONTreeWithUniqueKeys([]byte(document)); err == nil || !strings.Contains(err.Error(), "duplicate") {
+				t.Fatalf("scanner accepted duplicate keys: %v", err)
+			}
+		})
+	}
+}
+
+func TestJSONTreeAllowsSameKeyInDifferentObjects(t *testing.T) {
+	document := `{"a":{"skills":[],"requestSchema":{"rootDialect":"g4"}},"b":{"skills":[],"requestSchema":{"rootDialect":"g4"}}}`
+	if _, err := decodeJSONTreeWithUniqueKeys([]byte(document)); err != nil {
+		t.Fatalf("same key in different objects wrongly rejected: %v", err)
+	}
+}

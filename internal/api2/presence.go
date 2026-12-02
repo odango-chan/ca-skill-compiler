@@ -49,7 +49,12 @@ func decodeJSONTreeValue(decoder *json.Decoder) (any, error) {
 	switch delimiter {
 	case '{':
 		object := map[string]any{}
-		seen := map[string]string{}
+		// Duplicate detection must use exactly the same Unicode Simple Case
+		// Folding semantics as strings.EqualFold (which Go's JSON field matching
+		// also uses). strings.ToLower is NOT equivalent: e.g. U+017F 'ſ' folds to
+		// 's' under EqualFold but ToLower leaves it unchanged, which would let
+		// `requeſtSchema` bypass a folded-map duplicate check.
+		seenKeys := []string{}
 		for decoder.More() {
 			keyToken, err := decoder.Token()
 			if err != nil {
@@ -59,11 +64,12 @@ func decodeJSONTreeValue(decoder *json.Decoder) (any, error) {
 			if !ok {
 				return nil, fmt.Errorf("JSON object key is not a string")
 			}
-			folded := strings.ToLower(key)
-			if previous, exists := seen[folded]; exists {
-				return nil, fmt.Errorf("JSON object has duplicate case-insensitive keys %q and %q", previous, key)
+			for _, previous := range seenKeys {
+				if strings.EqualFold(previous, key) {
+					return nil, fmt.Errorf("JSON object has duplicate case-insensitive keys %q and %q", previous, key)
+				}
 			}
-			seen[folded] = key
+			seenKeys = append(seenKeys, key)
 			value, err := decodeJSONTreeValue(decoder)
 			if err != nil {
 				return nil, err

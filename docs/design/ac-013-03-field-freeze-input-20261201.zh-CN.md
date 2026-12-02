@@ -62,7 +62,7 @@ Schema（`contracts/2/artifact-manifest.schema.json#/$defs/requestSchema` 及 `g
 Gate A 复核结论（2026-12-02，已落地为本文冻结语义）：
 
 1. OAS3 根不带 `schemaId`：wire 恒为 `dependencyId + sourceFile + pointer`；若未来要纳入 schema identity，必须同步修改 Schema、Compiler、Runtime 与 Golden，不能描述成"当前可选"。
-2. `resources[]` 按集合语义：禁止重复（`dependencyId + sourceFile + pointer`）、顺序无业务语义，但 Compiler 必须确定性输出（当前按 export id 排序）；OAS3 为完整 pinned 闭包且包含 root 本身；"必须非空"只适用于 OAS3，G.4 root 已在 `artifactPath`，G.4 resources 可合法为空。OAS3 root/resource 的 pointer 统一冻结为 `#/components/schemas/<非空组件名>[/...]`，且每个 token 必须使用合法 RFC 6901 转义（`~0`/`~1`；`~2`、尾部 `~` 拒绝，`~01` 解码为字面量 `~1`）；任何 OAS3 location/resource **不得出现 `schemaId` 键（存在即拒绝，包括显式空字符串；大小写变体与大小写不敏感重复 key 同样拒绝）**，G.4 的可选 `schemaId` 保持不变。
+2. `resources[]` 按集合语义：禁止重复（`dependencyId + sourceFile + pointer`）、顺序无业务语义，但 Compiler 必须确定性输出（当前按 export id 排序）；OAS3 为完整 pinned 闭包且包含 root 本身；"必须非空"只适用于 OAS3，G.4 root 已在 `artifactPath`，G.4 resources 可合法为空。OAS3 root/resource 的 pointer 统一冻结为 `#/components/schemas/<非空组件名>[/...]`，且每个 token 必须使用合法 RFC 6901 转义（`~0`/`~1`；`~2`、尾部 `~` 拒绝，`~01` 解码为字面量 `~1`）；任何 OAS3 location/resource **不得出现 `schemaId` 键（存在即拒绝，包括显式空字符串；大小写变体与大小写不敏感重复 key 同样拒绝）**，重复 key 检测使用 Unicode Simple Case Folding（`strings.EqualFold` 语义，`requeſtSchema`/`requestSchema` 视为重复）并在原始 JSON token 解析阶段完成，G.4 的可选 `schemaId` 保持不变。
 3. 必须同 dialect：G.4 root 只能配 G.4 resources，OAS3 root 只能配 OAS3 resources；JSON Schema、Compiler manifest 校验与 Runtime 校验同时拒绝混用。
 4. 是：`when.requestSchemaRef` 非空时，Runtime 与 Compiler manifest 校验都强制 `when.resolvedRequestSchemaLocation` 与 `requestSchema.rootLocation` 完全相等（按 dialect 对应字段）；没有 input 引用时不得携带 resolved location。
 

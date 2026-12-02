@@ -203,7 +203,10 @@ rejected). An OAS3 location or resource must never carry a `schemaId` key,
 not even an empty one: the key's presence is rejected at decode and by the
 manifest validator. The presence scan is case-insensitive and rejects
 case-insensitive duplicate JSON keys, because Go struct decoding matches field
-names case-insensitively. Malformed aliases,
+names case-insensitively. Duplicate detection uses Unicode Simple Case Folding
+(`strings.EqualFold` semantics, so `requeſtSchema` and `requestSchema` collide;
+U+017F LONG S is the canonical example), is performed during raw JSON token
+parsing before any struct/map conversion, and fails closed. Malformed aliases,
 undeclared aliases, unknown export ids, non-OAS3 targets, dangling pointers,
 duplicate pinned aliases, references that escape or are absent from
 `manifest.files[]`, and reference cycles all fail closed with no artifact.
