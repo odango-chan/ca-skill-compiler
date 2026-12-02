@@ -7,7 +7,7 @@
 
 ## 0. 当前状态一句话
 
-Compiler #92 与 Runtime #187 已按单维护者例外串行合并；Gate A 的限定范围复核与 Gate B `READY_FOR_FREEZE` 留痕已归档。Gate B Freeze PR 现以 Draft/OPEN 方式提出状态转换，**PR 未合并，main 的 `contracts/2` 仍为 `FREEZE_CANDIDATE`**。剩余事项仍包括正式冻结生效、Gate C/D/E 的独立发布授权，以及 Gate F/G 的启动授权。
+Compiler #92 与 Runtime #187 已按单维护者例外串行合并；Gate A `APPROVE_FOR_READY`、Gate B `READY_FOR_FREEZE` 均已留痕。Gate B Freeze PR #94 已于 2026-12-02 合并（merge `deb3f31d4e5ccf3bb1568f4997371df40594a50a`），main 的 `contracts/2.status` 已核实为 `FROZEN`。剩余事项为 Gate C/D/E 的独立发布授权，以及 Gate F/G 的启动授权；契约冻结不代表 Compiler/Provider/SR-031 发布或 Runtime/Studio 产品验收。
 
 ## 1. Gate A — AC-013-03 A 组字段冻结
 
@@ -24,10 +24,10 @@ Compiler #92 与 Runtime #187 已按单维护者例外串行合并；Gate A 的�
 
 | 项 | 内容 |
 |---|---|
-| 决策 | 本 PR 提议将 `contract-package.json.status` 从 `FREEZE_CANDIDATE` 改为 `FROZEN`；版本保持 `3.0.0`、`apiFamily=2`、五份 Schema 的 `$id`/`apiVersion` 不变。该提议在 PR 合并前不生效，main 仍为 `FREEZE_CANDIDATE` |
+| 决策 | Gate B 已通过 PR #94 将 `contract-package.json.status` 从 `FREEZE_CANDIDATE` 改为 `FROZEN` 并合入 main（merge `deb3f31d`）；版本保持 `3.0.0`、`apiFamily=2`，五份 Schema 的 `$id`/`apiVersion` 与字节均未改变。 |
 | 输入 | 冻结输入包 §5 "冻结完成判定"；Compiler release readiness §3.1 |
-| 现有证据 | Gate B `READY_FOR_FREEZE`；Compiler #92 / Runtime #187 已合并；八个冻结输入文件 SHA-256 固定记录见 `api2-contract-freeze-record-20261202.zh-CN.md`；发布流水线在 FROZEN 前拒绝发布（run 46641062434） |
-| 决策后动作 | 对本 Freeze PR 最终 Head 完成定向复核与 exact-head CI；另行授权后方可合并。合并后再同步 Next SR-013 §2/§5.5；Tag/Release 仍需单独授权 |
+| 现有证据 | Gate B 最终定向复核 `READY_FOR_FREEZE`（Issue #62 comment `7337595407`）；Compiler #92 / Runtime #187 已合并；Freeze PR #94 最终 Head `907b9eb6` 的 exact-head CI 3/3 success（runs `46828246828` / `46828246849` / `46828246843`）；八个冻结输入文件 SHA-256 固定记录见 `api2-contract-freeze-record-20261202.zh-CN.md`；合并后 main 状态 `FROZEN`。 |
+| 决策后动作 | Freeze PR #94 已完成最终定向复核并合并；下一步同步 Next SR-013 §2/§5.5。Gate C/D/E 的 Tag/Release 仍需各自单独授权。 |
 | 风险/注意 | FROZEN 后任何字段改动都需要新契约版本；不能在 FROZEN 前用候选字段做生产契约 |
 
 ## 3. Gate C — Compiler 3.0.0 Tag/Release
