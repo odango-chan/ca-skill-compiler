@@ -15,7 +15,7 @@
 | 文档 | `docs/design/compiler-3.0.0-ac-evidence-*.zh-CN.md`、AC-013-03 冻结输入包、本资料 |
 | 不包含 | Provider 2.0.0 / Owner / SR-031 / Runtime 的发布；任何 downstream 产品验收声明 |
 
-## 2. 验证矩阵（当前真实证据，基线 main `bcd219c` / 上一验证点 `38b9fae`）
+## 2. 验证矩阵（历史全量验证基线 main `bcd219c` / 上一验证点 `38b9fae`；Gate A/B 最新集成与复核快照见文首）
 
 | 门禁 | 证据 | 状态 |
 |---|---|---|
