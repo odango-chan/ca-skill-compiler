@@ -13,10 +13,10 @@ package sl16
 // semantics. A pure alias is required: the root file has exactly one `$ref` key
 // and no sibling Schema keywords.
 //
-// The author-side `alias::exportId` spelling is a candidate for the formal
-// CA-SL / Compiler contract: CA-SL §12.1 explicitly leaves the wire spelling to
-// the Compiler Owner and the frozen Golden, so this implementation records it as
-// PENDING independent review rather than claiming it is frozen.
+// The author-side `alias::exportId` spelling is normative for the Compiler `/2`
+// contract family. CA-SL §12.1 leaves the wire spelling to the Compiler Owner and
+// the frozen Golden; this contract fixes the spelling and the Compiler, Runtime
+// reference consumer and tests implement it.
 
 import (
 	"regexp"

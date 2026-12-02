@@ -148,7 +148,10 @@ resolved dependency and run `Check` (or `Build`):
 ```
 
 A package is consumable exactly when `Check` returns no diagnostics and `Build`
-produces an artifact. Relevant fail-closed codes:
+produces an artifact. Diagnostic `code` values are stable strings but the
+vocabulary is not closed by the JSON Schema: new codes may be added additively,
+and this table lists the codes a Publisher is most likely to encounter, not the
+complete set. Relevant fail-closed codes:
 
 | Code | Meaning |
 |---|---|

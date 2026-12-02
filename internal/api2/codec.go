@@ -37,6 +37,15 @@ func decodeStrict(data []byte, out any) error {
 	if _, ok := probe.(map[string]any); !ok {
 		return fmt.Errorf("document must be a JSON object")
 	}
+	// The /2 contracts define no nullable value and no canonical duplicate object
+	// member. Reject both before the typed decode so every decoder has the same
+	// closed view as the published JSON Schema and the raw-bytes presence scanner.
+	if err := rejectNulls(probe, ""); err != nil {
+		return err
+	}
+	if _, err := decodeJSONTreeWithUniqueKeys(data); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
@@ -48,6 +57,29 @@ func decodeStrict(data []byte, out any) error {
 			return fmt.Errorf("unexpected trailing JSON value")
 		}
 		return err
+	}
+	return nil
+}
+
+// rejectNulls rejects any JSON null in the document. The /2 contracts define no
+// nullable field, so a null can only be a producer bug or an attempt to make a
+// required value look absent.
+func rejectNulls(value any, path string) error {
+	switch typed := value.(type) {
+	case nil:
+		return fmt.Errorf("%s must not be null", path)
+	case map[string]any:
+		for key, item := range typed {
+			if err := rejectNulls(item, path+"."+key); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for index, item := range typed {
+			if err := rejectNulls(item, fmt.Sprintf("%s[%d]", path, index)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

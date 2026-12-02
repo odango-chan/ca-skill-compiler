@@ -228,6 +228,32 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		"files": [{"path": "schemas/sc-create_sm_context.input.schema.json"}]
 	}`
 
+	interfacePackagePointerEmpty := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:example:pkg",
+		"version": "1.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:example:owner", "kind": "owner"},
+		"dependencies": [],
+		"exports": [
+			{"kind": "schema", "id": "urn:example:schema", "owner": "urn:example:owner", "dialect": "openapi-3.0", "path": "schemas/root.yaml", "pointer": ""}
+		],
+		"files": [{"path": "schemas/root.yaml"}]
+	}`
+
+	interfacePackagePointerMalformedEscape := `{
+		"apiVersion": "` + interfacePkgAPI + `",
+		"packageId": "urn:example:pkg",
+		"version": "1.0.0",
+		"languageTarget": "` + languageTargetV16 + `",
+		"publisher": {"id": "urn:example:owner", "kind": "owner"},
+		"dependencies": [],
+		"exports": [
+			{"kind": "schema", "id": "urn:example:schema", "owner": "urn:example:owner", "dialect": "openapi-3.0", "path": "schemas/root.yaml", "pointer": "#/a~2"}
+		],
+		"files": [{"path": "schemas/root.yaml"}]
+	}`
+
 	interfacePackageTwoCallables := `{
 		"apiVersion": "` + interfacePkgAPI + `",
 		"packageId": "urn:openamsm:mas:tool-contracts",
@@ -949,6 +975,8 @@ func TestAPI2ContractsCompileAndEnforceShape(t *testing.T) {
 		{"interface package positive", "interface-package", interfacePackagePositive, true},
 		{"interface package capability cardinality", "interface-package", interfacePackageTwoCallables, false},
 		{"interface package schema-only", "interface-package", interfacePackageSchemaOnly, true},
+		{"interface package explicit empty export pointer", "interface-package", interfacePackagePointerEmpty, true},
+		{"interface package malformed export pointer escape", "interface-package", interfacePackagePointerMalformedEscape, false},
 		{"interface package empty exports", "interface-package", interfacePackageEmptyExports, false},
 		{"interface package evidence-only", "interface-package", interfacePackageEvidenceOnly, false},
 		{"interface package schema plus evidence", "interface-package", interfacePackageSchemaAndEvidence, false},

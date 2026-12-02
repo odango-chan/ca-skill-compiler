@@ -328,7 +328,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(#|#/.*)$"
+          "pattern": "^(?:#|#/(?:[^~]|~(?:0|1))*)?$",
+          "description": "Optional RFC 6901 JSON Pointer fragment selecting a sub-Schema export. Omitted or explicit empty string means the whole exported file root; every `~` escape must be exactly `~0` or `~1`. For an export that backs a Skill external OpenAPI 3.0 requestSchema root, the Compiler additionally requires the strict #/components/schemas/... subset."
         }
       }
     },

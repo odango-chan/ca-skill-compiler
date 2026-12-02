@@ -182,6 +182,12 @@ A successful BuildResult keeps non-blocking warning diagnostics (for example an
 unused resolved snapshot); only `severity=error` blocks output. A failed
 BuildResult carries neither output files nor a dependency closure.
 
+The diagnostic `code` is a stable UPPER_SNAKE_CASE string, not a closed
+enumeration. New codes may be added additively within `/2`; consumers must
+switch on the codes they handle and fail closed on unknown codes, never on a
+hard-coded closed set. `PROVIDER-HANDOFF.md` §5 lists the codes a Publisher is
+most likely to encounter, not the complete vocabulary.
+
 ### External OpenAPI 3.0 requestSchema root
 
 A Skill-owned `requestSchema` entry is either a local G.4 root (validated as
@@ -193,7 +199,9 @@ above) or a **pure OpenAPI 3.0 root alias**. The alias file contains exactly one
 $ref: tgpp-common::urn:example:3gpp:SmContextCreateData
 ```
 
-The spelling is `<contract-dependency-alias>::<exact Schema export id>`. The
+The spelling is `<contract-dependency-alias>::<exact Schema export id>` and it is
+normative for this contract family: CA-SL 1.6.0 leaves the wire spelling to the
+Compiler Owner and this freeze fixes it. The
 alias must be declared by the same `Contract.dependencies`, the snapshot must
 export exactly that Schema id with `dialect: openapi-3.0`, and the export must
 select an exact `#/components/schemas/<component>[/...]` JSON Pointer.
@@ -213,13 +221,20 @@ The presence scan is case-insensitive and rejects case-insensitive duplicate
 JSON keys, because Go struct decoding matches field names case-insensitively.
 Duplicate detection uses Unicode Simple Case Folding (`strings.EqualFold`
 semantics, so `requeſtSchema` and `requestSchema` collide; U+017F LONG S is the
-canonical example). Execution order is: (1) strict typed decode, (2) a separate
-raw-byte token-tree pass that rejects case-insensitive duplicate keys and
-forbidden OAS3 `schemaId` presence, (3) required-field checks, then the decoded
-manifest is returned. The duplicate-key/scanner pass re-reads the original bytes
-and fails closed before any manifest is returned; the typed decoder itself does
-not perform duplicate detection. This is the actual order in both the Compiler
-and the Runtime consumer. Malformed aliases,
+canonical example). Every `/2` decoder shares one closed canonical view: it
+rejects JSON `null` anywhere, trailing JSON values, unknown fields and
+case-insensitive duplicate object members before returning a DTO. The JSON
+Schema describes the canonical wire form (lowercase field names); a decoder
+matches field names case-insensitively as a Go decoding property, so a
+non-canonical-cased key is not canonical wire output even when a decoder accepts
+it, and the duplicate fold rejection guarantees the typed view never diverges
+from the raw bytes. Execution order in the Compiler is: (1) raw-byte
+`null`/duplicate rejection, (2) typed struct decode, (3) raw-token OAS3
+`schemaId` presence scan, (4) required-field checks, then the decoded manifest is
+returned. The Runtime order is: (1) forbidden digest-key scan, (2) raw-byte
+`null`/duplicate rejection and typed decode, (3) OAS3 presence scan,
+(4) required-field checks. The presence scan re-reads the original bytes and
+fails closed before any manifest is returned. Malformed aliases,
 undeclared aliases, unknown export ids, non-OAS3 targets, dangling pointers,
 duplicate pinned aliases, references that escape or are absent from
 `manifest.files[]`, and reference cycles all fail closed with no artifact.
@@ -338,7 +353,7 @@ These are explicitly recorded rather than silently assumed:
 1. **`validationScope.status`.** The v1alpha5 manifest uses
    `FULL_LANGUAGE_VALIDATION`. This family uses `STATIC_LANGUAGE_VALIDATION` and
    requires a non-empty `notValidated[]` so the manifest can never imply runtime or
-   product qualification. Reviewers should confirm the naming.
+   product qualification. The name is confirmed for the freeze.
 2. **OAS3 Source Bundle dependency kind.** Deliberately absent from the frozen
    surface until SR-031 publishes the Source Bundle. Adding it later is an additive
    schema change, not a compatibility path.
@@ -349,29 +364,34 @@ These are explicitly recorded rather than silently assumed:
    This is a cross-repo dependency on the Publisher, not on the Compiler's own work.
 4. **`when.sourcePath`** is constrained to
    `skills/<skill>/assurance/contract.yaml`, matching the unique author location.
+   Confirmed for the freeze.
 5. **Golden ownership.** The 24 declared CA-SL goldens are not all Compiler-static:
    event-payload validation and `EXCLUDE_NO_FALLBACK` belong to the Host runtime.
    See the Next gate matrix record for the proposed split.
 6. **Script artifact fields.** `skills[].scripts[]`, `script-source` /
    `script-schema` roles and the Script source/Schema closure paths are additive
-   candidates needed by CA-SL 1.6.0 §14. They are not yet named by EC02 / SR-013;
-   independent review must confirm the field names before they are frozen.
+   candidates needed by CA-SL 1.6.0 §14. They are not yet named by EC02 / SR-013.
+   Freeze scope: their wire shape is frozen as additive extension fields, but the
+   Script execution contract (Host Script Runner, process/capability model, error
+   and receipt semantics) remains outside `/2` and is **not** claimed by this
+   contract.
 7. **Predicate Evidence guarantee fields.** `skills[].evidenceGuarantees[]` and
    `dependencyClosure[].evidenceGuaranteeExports[]` record the checked link, but
-   the Evidence Descriptor business semantics remain Publisher-owned. Independent
-   review must confirm both the additive fields and the accepted reference syntax
-   (exact ID / `alias::exportId` / `alias.exportId`).
+   the Evidence Descriptor business semantics remain Publisher-owned. Freeze scope:
+   the wire shape and the accepted reference syntax (exact ID / `alias::exportId` /
+   `alias.exportId`) are frozen as additive extension fields; Evidence business
+   semantics and runtime evaluation remain outside `/2`.
 8. **External requestSchema alias spelling.** CA-SL 1.6.0 §12.1 leaves the wire
    spelling of a Skill-owned requestSchema external reference to the Compiler Owner
    and the frozen Golden. This family uses `<alias>::<exportId>` (the same
-   `alias::id` shape already used by `Contract.contexts`). Reviewers must confirm
-   the spelling before it is called frozen; it is implemented and tested, not
-   declared normative here.
+   `alias::id` shape already used by `Contract.contexts`). The spelling is
+   **normative for `/2`**; it is implemented, tested and within the freeze scope.
 9. **OAS3 root `dependencyKind`.** The external root currently enters
    `dependencyClosure` as a Schema-only Interface Package
    (`kind=interface-package`, zero Callable exports). A dedicated Source Bundle
    dependency kind remains absent until SR-031 publishes the frozen wire fields
    (see decision 2).
 
-Until independent review returns, these files are a **freeze candidate**: downstream
-Provider 2.0.0 must not treat them as a released consumption contract.
+These files remain a **freeze candidate** until the formal freeze decision is
+recorded; downstream Provider 2.0.0 must not treat them as a released consumption
+contract.
