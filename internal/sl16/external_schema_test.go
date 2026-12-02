@@ -1161,3 +1161,29 @@ func TestExternalRequestSchemaResourcesIncludeRootDeterministically(t *testing.T
 func externalResourceKey(resource api2.SchemaResource) string {
 	return resource.DependencyID + "\x00" + resource.SourceFile + "\x00" + resource.Pointer
 }
+
+func TestExternalRequestSchemaRejectsNonComponentsExportPointer(t *testing.T) {
+	// Gate A P1-02: the Publisher export pointer itself is part of the frozen
+	// rule even when it resolves to real pinned bytes. A path/response pointer is
+	// rejected at link time, not just in the manifest validator.
+	exports := []api2.Export{{
+		Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+		Dialect: "openapi-3.0", Path: externalSchemaFile,
+		Pointer: "#/paths/~1sm-contexts",
+	}}
+	snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, exports)
+	request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+	_, result := BuildFiles(request)
+	if result.Success {
+		t.Fatal("non-components Publisher export pointer was accepted")
+	}
+	found := false
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.Code == "SCHEMA_INVALID" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected SCHEMA_INVALID for non-components export pointer, got %+v", result.Diagnostics)
+	}
+}
