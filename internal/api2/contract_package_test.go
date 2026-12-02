@@ -5,7 +5,7 @@ package api2
 // `contracts/2/contract-package.json` is the single machine-readable index of
 // the `/2` contract family that a Provider 2.0.0 Publisher pins. This test keeps
 // the index, the schemas and the Go constants in agreement, and keeps the
-// no-digest rule fail-closed. It does not freeze or release the contracts.
+// no-digest rule fail-closed. It guards the Gate B frozen state; it does not authorize a product release.
 
 import (
 	"bytes"
@@ -53,7 +53,7 @@ func readContractPackage(t *testing.T) contractPackage {
 	return pkg
 }
 
-func TestContractPackageDescribesTheFrozenCandidateFamily(t *testing.T) {
+func TestContractPackageDescribesTheFrozenFamily(t *testing.T) {
 	pkg := readContractPackage(t)
 	if pkg.PackageID != "urn:connectionagent:ca-skill-compiler:compiler-api" {
 		t.Fatalf("packageId = %q", pkg.PackageID)
@@ -68,8 +68,8 @@ func TestContractPackageDescribesTheFrozenCandidateFamily(t *testing.T) {
 		t.Fatalf("languageTarget = %q, want %q", pkg.LanguageTarget, LanguageTarget)
 	}
 	// Flipping this status is a reviewed release decision, not an edit.
-	if pkg.Status != "FREEZE_CANDIDATE" {
-		t.Fatalf("status = %q; the /2 family stays FREEZE_CANDIDATE until independent review completes", pkg.Status)
+	if pkg.Status != "FROZEN" {
+		t.Fatalf("status = %q; the /2 family must be FROZEN on the Gate B freeze branch", pkg.Status)
 	}
 	if len(pkg.ConsumerNotes) == 0 {
 		t.Fatal("contract package must describe how a consumer may use it")
