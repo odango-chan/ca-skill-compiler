@@ -8,16 +8,21 @@ package api2
 // tokens after the component name are allowed
 // (`#/components/schemas/Foo/properties/bar`).
 //
+// Every pointer token must follow RFC 6901 escapes: `~0` is a literal `~`, `~1`
+// is a literal `/`, and `~` followed by anything else is invalid. `Foo~01`
+// therefore decodes to the literal token `Foo~1` (not `Foo/`).
+//
 // The same rule is enforced by the JSON Schema, the Compiler manifest validator,
 // the Compiler link pass and the Runtime validator/recovery.
 
 import "regexp"
 
-var oas3SchemaPointerPattern = regexp.MustCompile(`^#/components/schemas/[^/]+(?:/[^/]+)*$`)
+// token chars: anything except `/` and `~`, or the exact escapes ~0 / ~1.
+var oas3SchemaPointerPattern = regexp.MustCompile(`^#/components/schemas/(?:[^/~]|~(?:0|1))+(?:/(?:[^/~]|~(?:0|1))+)*$`)
 
 // ValidOAS3SchemaPointer reports whether pointer is a frozen OAS3 Schema Object
-// JSON Pointer. The empty pointer, path/response/parameter pointers and a
-// pointer with an empty component name are not accepted.
+// JSON Pointer. The empty pointer, path/response/parameter pointers, empty
+// component names and malformed `~` escapes are not accepted.
 func ValidOAS3SchemaPointer(pointer string) bool {
 	return oas3SchemaPointerPattern.MatchString(pointer)
 }

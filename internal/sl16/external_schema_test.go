@@ -1187,3 +1187,58 @@ func TestExternalRequestSchemaRejectsNonComponentsExportPointer(t *testing.T) {
 		t.Fatalf("expected SCHEMA_INVALID for non-components export pointer, got %+v", result.Diagnostics)
 	}
 }
+
+func TestPointerEscapeDecodingStrict(t *testing.T) {
+	// P2-02: RFC 6901 escapes must be decoded strictly and ~01 must decode to
+	// the literal token ~1, never to "/".
+	cases := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{"Foo~0", "Foo~", false},
+		{"Foo~1", "Foo/", false},
+		{"Foo~01", "Foo~1", false},
+		{"Foo~2", "", true},
+		{"Foo~", "", true},
+	}
+	for _, tc := range cases {
+		got, problem := decodePointerToken(tc.raw)
+		if tc.wantErr {
+			if problem == "" {
+				t.Fatalf("decodePointerToken(%q) accepted malformed escape", tc.raw)
+			}
+			continue
+		}
+		if problem != "" || got != tc.want {
+			t.Fatalf("decodePointerToken(%q) = %q, %q; want %q", tc.raw, got, problem, tc.want)
+		}
+	}
+}
+
+func TestExternalRequestSchemaRejectsMalformedExportPointerEscape(t *testing.T) {
+	// A real Publisher export with a malformed RFC 6901 escape is rejected at
+	// link time, not just in the manifest validator.
+	for _, pointer := range []string{"#/components/schemas/Foo~2", "#/components/schemas/Foo~"} {
+		exports := []api2.Export{{
+			Kind: "schema", ID: externalRequestID, Owner: externalOwner,
+			Dialect: "openapi-3.0", Path: externalSchemaFile,
+			Pointer: pointer,
+		}}
+		snapshot := externalSnapshot(t, "1.0.0", map[string]string{externalSchemaFile: externalSchema}, exports)
+		request := externalBuildRequest(t, externalContractEventWhen, nil, snapshot)
+		_, result := BuildFiles(request)
+		if result.Success {
+			t.Fatalf("malformed export pointer %q accepted", pointer)
+		}
+		found := false
+		for _, diagnostic := range result.Diagnostics {
+			if diagnostic.Code == "SCHEMA_INVALID" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected SCHEMA_INVALID for %q, got %+v", pointer, result.Diagnostics)
+		}
+	}
+}

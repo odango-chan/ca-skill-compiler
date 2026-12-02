@@ -166,6 +166,11 @@ func TestOAS3RootPointerFreezeRule(t *testing.T) {
 	}{
 		{"#/components/schemas/Foo", true},
 		{"#/components/schemas/Foo/properties/bar", true},
+		{"#/components/schemas/Foo~0", true},
+		{"#/components/schemas/Foo~1", true},
+		{"#/components/schemas/Foo~01", true},
+		{"#/components/schemas/Foo~2", false},
+		{"#/components/schemas/Foo~", false},
 		{"#/paths/~1sm-contexts", false},
 		{"#/components/responses/Problem", false},
 		{"#/components/schemas/", false},

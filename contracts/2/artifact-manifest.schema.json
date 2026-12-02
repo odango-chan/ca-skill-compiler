@@ -301,8 +301,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^#/components/schemas/[^/]+(?:/[^/]+)*$",
-          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens. schemaId is forbidden on an OAS3 location."
+          "pattern": "^#/components/schemas/(?:[^/~]|~(?:0|1))+(?:/(?:[^/~]|~(?:0|1))+)*$",
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens; malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
         }
       },
       "description": "External OAS3 root location: dependencyId + package-relative sourceFile + RFC 6901 pointer. It carries no schemaId; if schema identity is ever added to the wire it must be added to the Schema, Compiler and Runtime together."
@@ -361,8 +361,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^#/components/schemas/[^/]+(?:/[^/]+)*$",
-          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens. schemaId is forbidden on an OAS3 location."
+          "pattern": "^#/components/schemas/(?:[^/~]|~(?:0|1))+(?:/(?:[^/~]|~(?:0|1))+)*$",
+          "description": "Frozen OAS3 Schema Object pointer: #/components/schemas/<non-empty component> followed by optional RFC 6901 tokens; malformed ~ escapes are rejected. schemaId is forbidden on an OAS3 location."
         }
       }
     },
@@ -643,8 +643,8 @@
         },
         "pointer": {
           "type": "string",
-          "pattern": "^(?:#|#/.*)?$",
-          "description": "Optional. Omitted or explicit empty string both mean the whole exported file root; when non-empty it must equal the dependency Schema export pointer exactly."
+          "pattern": "^(?:#|#/(?:[^~]|~(?:0|1))*)?$",
+          "description": "Optional. Omitted or explicit empty string both mean the whole exported file root; when non-empty it must equal the dependency Schema export pointer exactly and use valid RFC 6901 ~0 / ~1 escapes."
         }
       },
       "description": "One Context name to exact dependency Schema export binding. Context names must be unique inside one Skill; the same Schema export may be reused by more than one Context name (for example two roles sharing one Schema type)."

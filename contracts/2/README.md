@@ -197,9 +197,13 @@ The spelling is `<contract-dependency-alias>::<exact Schema export id>`. The
 alias must be declared by the same `Contract.dependencies`, the snapshot must
 export exactly that Schema id with `dialect: openapi-3.0`, and the export must
 select an exact `#/components/schemas/<component>[/...]` JSON Pointer (non-empty
-component name; path/response/parameter pointers are rejected). An OAS3 location
-or resource must never carry a `schemaId` key, not even an empty one: the key's
-presence is rejected at decode and by the manifest validator. Malformed aliases,
+component name; path/response/parameter pointers are rejected). Pointer tokens
+must use valid RFC 6901 escapes (`~0` and `~1`; `~2` or a trailing `~` is
+rejected). An OAS3 location or resource must never carry a `schemaId` key,
+not even an empty one: the key's presence is rejected at decode and by the
+manifest validator. The presence scan is case-insensitive and rejects
+case-insensitive duplicate JSON keys, because Go struct decoding matches field
+names case-insensitively. Malformed aliases,
 undeclared aliases, unknown export ids, non-OAS3 targets, dangling pointers,
 duplicate pinned aliases, references that escape or are absent from
 `manifest.files[]`, and reference cycles all fail closed with no artifact.
