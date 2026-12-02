@@ -195,7 +195,7 @@ complete set. Relevant fail-closed codes:
 
 [`contract-package.json`](contract-package.json) lists the five `/2` contracts,
 their `apiVersion` and schema `$id`, the `languageTarget` and the
-`FREEZE_CANDIDATE` status. `internal/api2/contract_package_test.go` fails if the
+`FROZEN` status. `internal/api2/contract_package_test.go` fails if the
 index, the schemas or the Go constants disagree, or if a digest field appears.
 
 ## 8. Migrating an existing `interface-package/v1alpha1` Publisher to `/2`
